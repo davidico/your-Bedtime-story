@@ -8,6 +8,8 @@ import { SEED_WORDS } from '@/lib/seed-words';
 import { lookupNoun, norm } from '@/lib/vocab';
 import { normalizeConcept } from '@/lib/figure-format';
 import { drawThumbnail } from '@/lib/scene';
+// Mientras la IA esté abierta a todos, la app usa este código público (está en FAMILY_CODES del Worker). Vacío = solo con código.
+const PUBLIC_CODE = process.env.NEXT_PUBLIC_PUBLIC_CODE ?? 'publico';
 
 const FETCH_TIMEOUT_MS = 60000; // la siembra puede esperar más que el cuento
 const isLocal = w => !!lookupNoun(norm(w));
@@ -39,7 +41,7 @@ export default function SeedPage() {
 
   if (!aiRef.current) {
     fetchRef.current = trackedFetch((...a) => fetch(...a));
-    aiRef.current = createAI({ fetchImpl: fetchRef.current, storage: safeLocalStorage(), apiBase: process.env.NEXT_PUBLIC_API_BASE || '', timeoutMs: FETCH_TIMEOUT_MS });
+    aiRef.current = createAI({ fetchImpl: fetchRef.current, storage: safeLocalStorage(), apiBase: process.env.NEXT_PUBLIC_API_BASE || '', defaultCode: PUBLIC_CODE, timeoutMs: FETCH_TIMEOUT_MS });
   }
   const countPending = () => SEED_WORDS.filter(w => !isLocal(w) && !aiRef.current.cached(normalizeConcept(w))).length;
 

@@ -169,3 +169,15 @@ test('un 401 de una petición hecha con un código anterior no rechaza el nuevo'
   ai.setCode('nuevo'); answer(new Response(null, { status: 401 })); await p;
   expect(ai.codeStatus()).toBe('ok'); expect(ai.enabled()).toBe(true);
 });
+
+test('defaultCode: sin código guardado usa el código público; quitar el propio vuelve al público', async () => {
+  const { fetchImpl, sent } = fakeFetch({ status: 'ok', key: 'panda', figure: PANDA });
+  const storage = memStorage({});
+  const ai = createAI({ fetchImpl, storage, defaultCode: 'publico' });
+  expect(ai.enabled()).toBe(true); expect(ai.codeStatus()).toBe('ok');
+  await ai.figure('panda');
+  expect(sent[0].init.headers['X-Family-Code']).toBe('publico');
+  ai.setCode('mio'); expect(ai.getCode()).toBe('mio'); expect(storage.getItem('ys:code')).toBe('mio');
+  ai.setCode(''); expect(ai.getCode()).toBe('publico'); expect(storage.getItem('ys:code')).toBe(null);
+  expect(createAI({ fetchImpl, storage: memStorage({}) }).enabled()).toBe(false); // sin defaultCode: como antes
+});

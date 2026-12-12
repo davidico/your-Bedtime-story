@@ -6,6 +6,8 @@ import { W, H } from '@/lib/figures';
 import { useSpeech } from '@/lib/useSpeech';
 import { createAI } from '@/lib/ai';
 import { createDirector } from '@/lib/director';
+// Mientras la IA esté abierta a todos, la app usa este código público (está en FAMILY_CODES del Worker). Vacío = solo con código.
+const PUBLIC_CODE = process.env.NEXT_PUBLIC_PUBLIC_CODE ?? 'publico';
 
 const STORY = [
   'Había una vez una princesa que vivía en un castillo grande.',
@@ -34,7 +36,7 @@ export default function StoryCanvas() {
   if (!sceneRef.current) sceneRef.current = new Scene();
   const directorRef = useRef(null), aiRef = useRef(null);
   if (!directorRef.current) {
-    aiRef.current = createAI({ fetchImpl: (...a) => fetch(...a), storage: safeLocalStorage(), apiBase: process.env.NEXT_PUBLIC_API_BASE || '' });
+    aiRef.current = createAI({ fetchImpl: (...a) => fetch(...a), storage: safeLocalStorage(), apiBase: process.env.NEXT_PUBLIC_API_BASE || '', defaultCode: PUBLIC_CODE });
     directorRef.current = createDirector({ scene: sceneRef.current, ai: aiRef.current });
   }
 
