@@ -17,12 +17,12 @@ function fakeKV() {
   return { map, async get(k, type) { const v = map.has(k) ? map.get(k) : null; return v !== null && type === 'json' ? JSON.parse(v) : v; }, async put(k, v) { map.set(k, String(v)); } };
 }
 // Un "dispositivo": storage propio; `reload()` simula cerrar y abrir la app (escena, IA y director nuevos, mismo storage).
-function device({ code = 'abc', defaultCode = '', storage = memStorage(code ? { 'ys:code': code } : {}), env } = {}) {
+function device({ code = 'abc', defaultCode = '', storage = memStorage(code ? { 'ys:code': code } : {}), env, understandImpl = mockUnderstand } = {}) {
   env ??= { FIGURES: fakeKV(), FIGURE_LIMITER: { limit: async () => ({ success: true }) }, UNDERSTAND_LIMITER: { limit: async () => ({ success: true }) },
     FAMILY_CODES: 'abc,publico', DAILY_FIGURE_CAP: '300' };
   const log = [];
   const generate = async (w, o) => mockGenerateFigure(w, o);
-  const understand = async input => mockUnderstand(input);
+  const understand = async input => understandImpl(input);
   const fetchImpl = (url, init) => { log.push({ url, body: JSON.parse(init.body), code: init.headers['X-Family-Code'] }); return handleApi(new Request('https://w.example' + url, init), env, { generate, understand }); };
   const ai = createAI({ fetchImpl, storage, defaultCode });
   const scene = new Scene(), d = createDirector({ scene, ai, characters: createCharacters(storage) });
@@ -33,7 +33,7 @@ function device({ code = 'abc', defaultCode = '', storage = memStorage(code ? { 
   const say = text => { holds.feed(i++, tokens(text, { names: d.names() }), true); d.sentence(text); };
   const live = k => scene.items.filter(it => it.key === k && !it.fadeAt);
   const reqs = path => log.filter(l => l.url === path);
-  return { env, ai, scene, d, say, live, log, reqs, sent, storage, newSheet: () => { d.reset(); scene.clear(); }, reload: () => device({ storage, env, code }) };
+  return { env, ai, scene, d, say, live, log, reqs, sent, storage, newSheet: () => { d.reset(); scene.clear(); }, reload: () => device({ storage, env, code, understandImpl }) };
 }
 const settle = () => vi.waitFor(async () => { await flush(); });
 // geometría de un elemento relativa a su sitio (x, base): igual = mismo dibujo
@@ -64,14 +64,14 @@ test('"un monstruo con tres ojos": pide la variante y la sustituye en su sitio (
   w.say('había una vez un monstruo con tres ojos');
   const [pend] = w.scene.items; const { id, x } = pend;
   expect(w.scene.items).toHaveLength(1); expect(pend.pending).toBe(true);
-  await vi.waitFor(() => expect(w.live('g:monstruo|ojos tres')).toHaveLength(1));
-  const [m] = w.live('g:monstruo|ojos tres');
+  await vi.waitFor(() => expect(w.live('g:monstruo|tres ojos')).toHaveLength(1));
+  const [m] = w.live('g:monstruo|tres ojos');
   expect(m).toBe(pend); expect(m.id).toBe(id); expect(m.x).toBe(x); expect(m.noun).toBe('monstruo'); expect(m.detail).toBe('tres ojos');
   expect(w.reqs('/api/figure').map(r => r.body)).toEqual([{ concept: 'monstruo', word: 'monstruo' }, { concept: 'monstruo', word: 'monstruo', detail: 'tres ojos' }]);
-  expect(w.env.FIGURES.map.has('fig:v2:monstruo|ojos tres')).toBe(true);
+  expect(w.env.FIGURES.map.has('fig:v2:monstruo|tres ojos')).toBe(true);
   expect(w.scene.items.filter(i => !i.fadeAt)).toHaveLength(1);
   // la variante queda en L1: otro monstruo con tres ojos sale sin red
-  const n = w.log.length; expect(w.ai.cachedVariant('monstruo', 'con tres ojos')).toEqual({ status: 'ok', key: 'g:monstruo|ojos tres' });
+  const n = w.log.length; expect(w.ai.cachedVariant('monstruo', 'con tres ojos')).toEqual({ status: 'ok', key: 'g:monstruo|tres ojos' });
   await settle(); expect(w.log.length).toBe(n);
 });
 
@@ -127,13 +127,13 @@ test('personajes: tras "Hoja nueva" el nombre vuelve a dibujar el mismo personaj
 test('personaje con variante generada: vuelve idéntico aunque la figura ya no esté registrada (sale de L1)', async () => {
   const w = device();
   w.say('un monstruo con tres ojos que se llamaba Bubu');
-  await vi.waitFor(() => expect(w.live('g:monstruo|ojos tres')[0]?.name).toBe('Bubu'));
-  await vi.waitFor(() => expect(JSON.parse(w.storage.getItem(CHARACTERS_KEY) || '{}').bubu?.figKey).toBe('g:monstruo|ojos tres'));
-  const [m] = w.live('g:monstruo|ojos tres'); const { seed, s } = m;
-  delete FIG['g:monstruo|ojos tres']; // como al abrir la app: el registro está vacío, L1 no
+  await vi.waitFor(() => expect(w.live('g:monstruo|tres ojos')[0]?.name).toBe('Bubu'));
+  await vi.waitFor(() => expect(JSON.parse(w.storage.getItem(CHARACTERS_KEY) || '{}').bubu?.figKey).toBe('g:monstruo|tres ojos'));
+  const [m] = w.live('g:monstruo|tres ojos'); const { seed, s } = m;
+  delete FIG['g:monstruo|tres ojos']; // como al abrir la app: el registro está vacío, L1 no
   const w2 = w.reload(), n = w2.log.length;
   w2.say('Bubu sonrió');
-  const [b] = w2.live('g:monstruo|ojos tres');
+  const [b] = w2.live('g:monstruo|tres ojos');
   expect(b).toMatchObject({ seed, s, detail: 'tres ojos', name: 'Bubu', noun: 'monstruo' }); expect(w2.log.length).toBe(n);
 });
 
@@ -239,4 +239,90 @@ describe('cola: una en vuelo, en orden, 4 s, silencio ante errores', () => {
     r.d.reset(); r.scene.clear(); release(); await settle();
     expect(r.scene.items).toHaveLength(0);
   });
+});
+
+// --- revisión de dd97b3a ---
+const OP = o => ({ op: o.op, target: o.target || '', noun: o.noun || '', name: o.name || '', color: o.color || 'none', detail: o.detail || '',
+  count: o.count || 1, rel: 'none', relTo: '' });
+// comprensión de prueba: el simulado y, además, las ops que devuelva `extra(input)`
+const plus = extra => async input => ({ ops: [...(await mockUnderstand(input)).ops, ...extra(input)] });
+
+describe('nombres fuera de la caché global', () => {
+  test('un detalle con el nombre de un personaje ("collar de Toby") pide la variante sin el nombre; solo el nombre → nada', async () => {
+    let next = () => [];
+    const w = device({ understandImpl: plus(i => next(i)) });
+    w.say('había una vez un perro que se llamaba Toby');
+    await vi.waitFor(() => expect(w.scene.names.has('toby')).toBe(true));
+    const [toby] = w.live('perro');
+    next = () => [OP({ op: 'detail', target: toby.id, detail: 'collar de toby' })];
+    w.say('Toby llevaba siempre su collar');
+    await vi.waitFor(() => expect(toby.key).toBe('g:perro|collar'));
+    expect(w.reqs('/api/figure').map(r => r.body.detail)).toEqual(['collar']);
+    expect([...w.env.FIGURES.map.keys()].some(k => /toby/.test(k))).toBe(false);
+    next = () => [OP({ op: 'detail', target: toby.id, detail: 'toby' })];
+    w.say('y Toby era Toby de verdad'); await vi.waitFor(() => expect(w.reqs('/api/understand')).toHaveLength(3)); await settle();
+    expect(w.reqs('/api/figure')).toHaveLength(1);
+  });
+  test('mayúscula a mitad de la frase en la frase de origen ("el collar de Rufo") también se quita', async () => {
+    const w = device({ understandImpl: async ({ entities }) => ({ ops: [OP({ op: 'detail', target: entities[0].id, detail: 'collar de rufo' })] }) });
+    w.say('un perro llevaba el collar de Rufo');
+    const [perro] = w.live('perro');
+    await vi.waitFor(() => expect(perro.key).toBe('g:perro|collar'));
+  });
+  test('"la Lucía corría": no se pide como figura; si la comprensión la nombra, no se dibuja como cosa', async () => {
+    const w = device({ understandImpl: async () => ({ ops: [OP({ op: 'add', noun: 'nina', name: 'Lucía' }), OP({ op: 'add', noun: 'lucia' })] }) });
+    w.say('y entonces la Lucía corría');
+    expect(w.scene.items).toHaveLength(0); expect(w.reqs('/api/figure')).toHaveLength(0);
+    await vi.waitFor(() => expect(w.scene.names.has('lucia')).toBe(true));
+    await settle();
+    expect(w.live('nina')[0].name).toBe('Lucía'); expect(w.reqs('/api/figure')).toHaveLength(0);
+    expect([...w.env.FIGURES.map.keys()].some(k => /lucia/.test(k))).toBe(false);
+  });
+  test('palabra con mayúscula que la comprensión trae como "add" (y no como nombre): se dibuja entonces', async () => {
+    const w = device({ understandImpl: async () => ({ ops: [OP({ op: 'add', noun: 'dragon verde' })] }) });
+    w.say('apareció un Dragonazo enorme'); // tipo escrito: mayúscula = posible nombre, se retiene
+    expect(w.reqs('/api/figure')).toHaveLength(0);
+    const v = device({ understandImpl: async () => ({ ops: [OP({ op: 'add', noun: 'tapir' })] }) });
+    v.say('y vino un Tapir enorme');
+    expect(v.reqs('/api/figure')).toHaveLength(0);
+    await vi.waitFor(() => expect(v.live('g:tapir')).toHaveLength(1));
+    expect(v.reqs('/api/figure').map(r => r.body.concept)).toEqual(['tapir']);
+  });
+  test('en minúscula (como suele dar la voz) o al principio de frase, todo sigue como antes', () => {
+    const w = device();
+    w.say('y entonces la lucía corría'); expect(w.reqs('/api/figure').map(r => r.body.concept)).toEqual(['lucia']);
+    expect(tokens('Una jirafa. Un Tapir')[1]).not.toHaveProperty('cap');
+    expect(tokens('Una jirafa. Un Tapir')[3]).toMatchObject({ kind: 'unk', cap: true });
+    expect(tokens('Había un tapir')[2].cap).toBeUndefined();
+  });
+});
+
+test('"Olvidar personajes" con una comprensión en vuelo: la respuesta tardía no vuelve a registrar el nombre', async () => {
+  let release;
+  const w = device({ understandImpl: input => (release ? mockUnderstand(input) : new Promise(r => { release = () => r(mockUnderstand(input)); })) });
+  w.say('había una vez un perro que se llamaba Toby');
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  w.d.forget(); release(); await settle();
+  expect(w.scene.names.size).toBe(0); expect(w.storage.getItem(CHARACTERS_KEY)).toBeNull();
+  w.say('un gato que se llamaba Misi'); // la cola sigue viva
+  await vi.waitFor(() => expect(w.scene.names.has('misi')).toBe(true));
+});
+
+test('palabrotas suaves nunca son nombre', async () => {
+  const w = device({ understandImpl: async ({ entities }) => ({ ops: [OP({ op: 'name', target: entities[0].id, name: 'Caca' })] }) });
+  w.say('había un perro muy simpático'); await vi.waitFor(() => expect(w.reqs('/api/understand')).toHaveLength(1)); await settle();
+  expect(w.scene.names.size).toBe(0); expect(w.live('perro')[0].name).toBeUndefined();
+});
+
+test('variante en pausa por 429 (tope de variantes): las figuras base siguen', async () => {
+  const w = device(); w.env.VARIANT_DAILY_CAP = '1';
+  w.say('un monstruo con tres ojos');
+  await vi.waitFor(() => expect(w.live('g:monstruo|tres ojos')).toHaveLength(1));
+  w.say('un perro con un sombrero');
+  await vi.waitFor(() => expect(w.reqs('/api/figure').filter(r => r.body.detail)).toHaveLength(2));
+  await settle(); expect(w.live('perro')[0].key).toBe('perro'); // sin variante: 429
+  expect(w.ai.enabled()).toBe(true);
+  w.say('un tapir'); await vi.waitFor(() => expect(w.live('g:tapir')).toHaveLength(1));
+  w.say('un gato con una bota'); await vi.waitFor(() => expect(w.reqs('/api/understand')).toHaveLength(3)); await settle();
+  expect(w.reqs('/api/figure').filter(r => r.body.detail)).toHaveLength(2); // variantes en pausa, sin red
 });

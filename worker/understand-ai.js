@@ -14,17 +14,17 @@ export const understandTurn = ({ sentence, previous, entities }) =>
   `<anterior>${previous}</anterior>\n<frase>${sentence}</frase>\n<entidades>${JSON.stringify(entities)}</entidades>`;
 
 /**
- * Con Claude: Haiku 5.5, effort low, 2000 tokens, sin prefill, sin temperature y sin campo thinking (Haiku 5.5 piensa
+ * Con Claude: Haiku 5.5, effort low, 700 tokens, sin prefill, sin temperature y sin campo thinking (Haiku 5.5 piensa
  * de forma adaptativa; effort low lo mantiene corto). Prompt de sistema constante con cache_control. `timeoutMs` por
  * petición: el navegador solo espera 4 s, así que pasado un poco más no seguimos pagando.
  * Rechazo o max_tokens → {ops: []}; error del SDK o JSON roto → null (502, el navegador lo ignora).
  */
-export function createUnderstander({ client, model = UNDERSTAND_MODEL, timeoutMs = 6000, onUsage } = {}) {
+export function createUnderstander({ client, model = UNDERSTAND_MODEL, timeoutMs = 4500, onUsage } = {}) {
   return async function understand(input) {
     let res;
     try {
       res = await client.messages.create({
-        model, max_tokens: 2000,
+        model, max_tokens: 700,
         system: [{ type: 'text', text: UNDERSTAND_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
         output_config: { effort: 'low', format: { type: 'json_schema', schema: UNDERSTAND_SCHEMA } },
         messages: [{ role: 'user', content: understandTurn(input) }],
@@ -44,7 +44,7 @@ export function createWorkersAIUnderstander({ ai, model = '@cf/openai/gpt-oss-12
       const res = await ai.run(model, {
         messages: [{ role: 'system', content: UNDERSTAND_SYSTEM_PROMPT }, { role: 'user', content: understandTurn(input) }],
         response_format: { type: 'json_schema', json_schema: UNDERSTAND_SCHEMA },
-        max_tokens: 2000,
+        max_tokens: 2000, // gpt-oss razona antes de responder; es gratis (el tope de 700 es para Claude)
       });
       return parseAIResult(res, 0, r => Array.isArray(r.ops));
     } catch { return null; }

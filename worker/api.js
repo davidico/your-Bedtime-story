@@ -4,11 +4,12 @@
 // negativos y el contador; /api/understand no toca KV.
 import { sanitizeFigure, normalizeConcept, isValidConcept, figureKey, aliasKey, isValidDetail, normalizeDetail, cleanDetail } from '../lib/figure-format.js';
 import { isBuiltinKey } from '../lib/figures.js';
-import { validateUnderstandInput, sanitizeOps } from '../lib/understand-format.js';
+import { validateUnderstandInput, sanitizeOps, stripNames } from '../lib/understand-format.js';
 import { isBlocked, isBlockedSentence } from './blocklist.js';
 import { builtinReference, figureReference } from './reference.js';
 
 const MAX_BODY = 2048, NEG_TTL = 2592000, VARIANT_TTL = 7776000, COUNT_TTL = 172800, DEFAULT_CAP = 300;
+const DEFAULT_VARIANT_CAP = 60, DEFAULT_UNDERSTAND_CAP = 3000, UND_FLUSH = 20;
 const ROUTES = { '/api/figure': 'figure', '/api/understand': 'understand' };
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
@@ -67,27 +68,59 @@ export async function handleApi(request, env, { generate, understand } = {}, ctx
   const limiter = route === 'figure' ? env.FIGURE_LIMITER : env.UNDERSTAND_LIMITER;
   if (!limiter) { if (env.MOCK_AI !== '1') return json({ status: 'error' }, 503, { 'Retry-After': '60' }); }
   else {
-    const ip = request.headers.get('CF-Connecting-IP') || '';
-    const { success } = await limiter.limit({ key: `${code}:${ip}` });
+    const { success } = await limiter.limit({ key: `${code}:${ipKey(request.headers.get('CF-Connecting-IP') || '')}` });
     if (!success) return json({ status: 'error' }, 429, { 'Retry-After': '60' });
   }
   // 6. Validación: JSON.
   let body;
   try { body = JSON.parse(text); } catch { return json({ status: 'error' }, 400); }
-  if (route === 'understand') return understandRoute(body, understand);
+  if (route === 'understand') return understandRoute(body, env, understand, ctx);
   return figureRoute(body, env, generate, ctx);
 }
 
-// Comprensión: entrada validada, lista negra sobre la frase, modelo, ops saneadas. Sin KV y sin registrar nada.
-async function understandRoute(body, understand) {
+// IPv6: una casa suele tener un /64 entero, así que el límite va por prefijo (las 4 primeras partes); IPv4, tal cual.
+export function ipKey(ip) {
+  if (!ip.includes(':')) return ip;
+  const [head, tail = ''] = ip.toLowerCase().split('::');
+  const a = head ? head.split(':') : [], b = tail ? tail.split(':') : [];
+  const full = ip.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
+  return full.slice(0, 4).map(h => h.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
+// Tope diario de comprensiones (aproximado): cada isolate lleva su cuenta en memoria y la suma a KV
+// (`count:und:<fecha UTC>`) cada 20 llamadas, así no cuesta una escritura por frase. Se lee KV una vez por isolate y día.
+// Si KV falla, se sigue (la comprensión es barata y ya tiene el límite por minuto).
+let und = { date: '', seen: null, pending: 0 };
+export const _resetUnderstandTally = () => { und = { date: '', seen: null, pending: 0 }; }; // solo pruebas
+async function understandBudget(kv, env, ctx) {
+  const date = new Date().toISOString().slice(0, 10), key = `count:und:${date}`;
+  if (und.date !== date) und = { date, seen: null, pending: 0 };
+  if (und.seen === null) { try { und.seen = Number(await kv.get(key)) || 0; } catch { und.seen = 0; } }
+  const cap = Number(env.UNDERSTAND_DAILY_CAP) > 0 ? Number(env.UNDERSTAND_DAILY_CAP) : DEFAULT_UNDERSTAND_CAP;
+  if (und.seen + und.pending >= cap) return false;
+  if (++und.pending >= UND_FLUSH) {
+    const n = und.pending; und.pending = 0;
+    const flush = (async () => {
+      try { const cur = Number(await kv.get(key)) || 0; und.seen = cur + n; await kv.put(key, String(cur + n), { expirationTtl: COUNT_TTL }); }
+      catch { und.seen += n; }
+    })();
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(flush); else await flush;
+  }
+  return true;
+}
+
+// Comprensión: entrada validada, lista negra sobre la frase y la anterior, tope diario, modelo, ops saneadas.
+// En KV solo el contador del día; nunca se guarda ni se registra la frase ni un nombre.
+async function understandRoute(body, env, understand, ctx) {
   const input = validateUnderstandInput(body);
   if (!input) return json({ status: 'error' }, 400);
-  if (isBlockedSentence(input.sentence)) return json({ ops: [] });
+  if (isBlockedSentence(input.sentence) || isBlockedSentence(input.previous)) return json({ ops: [] });
+  if (!(await understandBudget(env.FIGURES, env, ctx))) return json({ ops: [] }); // tope del día: silencio
   let raw = null;
   try { raw = typeof understand === 'function' ? await understand(input) : null; } catch { raw = null; }
   if (!raw) return json({ status: 'error' }, 502);
   // las ops que traen palabras de la lista negra (sustantivo, detalle o nombre) se caen
-  const ops = sanitizeOps(raw, input.entities).filter(o => !isBlocked(`${o.noun} ${o.detail} ${o.name}`));
+  const ops = sanitizeOps(raw, input.entities, { sentence: input.sentence }).filter(o => !isBlocked(`${o.noun} ${o.detail} ${o.name}`));
   return json({ ops });
 }
 
@@ -101,8 +134,10 @@ async function figureRoute(body, env, generate, ctx) {
   // Detalle opcional (variante, fase 1b): ≤80 caracteres de letras, cifras, espacios y comas.
   let det = '', detail = '';
   if (body.detail !== undefined && body.detail !== '') {
-    if (!isValidDetail(body.detail)) return json({ status: 'error' }, 400);
-    det = normalizeDetail(body.detail); detail = cleanDetail(body.detail);
+    // sin nombres propios en la caché global: fuera toda palabra con mayúscula ("collar de Toby" → "collar")
+    const d = isValidDetail(body.detail) ? stripNames(body.detail, new Set(), { allCaps: true }) : '';
+    if (!d) return json({ status: 'error' }, 400);
+    det = normalizeDetail(d); detail = cleanDetail(d);
   }
   const kv = env.FIGURES;
   // 7. Lista negra: blocked sin llamar al modelo y sin escribir en KV (mirarla es gratis; así no se gasta cuota de escrituras).
@@ -113,7 +148,7 @@ async function figureRoute(body, env, generate, ctx) {
   const cached = await readFig(kv, figureKey(canon));
   if (cached) return reply(cached);
   // 9. Tope diario global de generaciones.
-  const full = await reserve(kv, env); if (full) return full;
+  const full = await reserve(kv, env.DAILY_FIGURE_CAP, DEFAULT_CAP, 'fig'); if (full) return full;
   // 10–12. Generar, sanear y guardar; bajo waitUntil, para que una figura lenta ya pagada quede en caché.
   const work = generateAndStore(kv, concept, word, generate);
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work.catch(() => {}));
@@ -125,9 +160,10 @@ async function figureRoute(body, env, generate, ctx) {
 
 // Reserva un hueco del tope diario ANTES de generar: si KV no deja escribir, no se genera (el tope nunca falla abierto).
 // Contador aproximado: leer y escribir no es atómico (spec §5.9); dos peticiones a la vez pueden contar una. null = adelante.
-async function reserve(kv, env) {
-  const now = new Date(), countKey = `count:fig:${now.toISOString().slice(0, 10)}`;
-  const cap = Number(env.DAILY_FIGURE_CAP) > 0 ? Number(env.DAILY_FIGURE_CAP) : DEFAULT_CAP;
+// `kind`: 'fig' (figuras base) o 'var' (variantes con detalle, con su propio tope).
+async function reserve(kv, capVar, def, kind) {
+  const now = new Date(), countKey = `count:${kind}:${now.toISOString().slice(0, 10)}`;
+  const cap = Number(capVar) > 0 ? Number(capVar) : def;
   let count;
   try { count = Number(await kv.get(countKey)) || 0; } catch { return json({ status: 'error' }, 503, { 'Retry-After': '60' }); }
   if (count >= cap) {
@@ -146,7 +182,7 @@ async function variantRoute(kv, env, concept, word, det, detail, generate, ctx) 
   const key = figureKey(`${concept}|${det}`);
   const cached = await readFig(kv, key);
   if (cached) return replyVariant(cached, concept, det);
-  const full = await reserve(kv, env); if (full) return full;
+  const full = await reserve(kv, env.VARIANT_DAILY_CAP, DEFAULT_VARIANT_CAP, 'var'); if (full) return full; // tope propio
   const own = builtinOf(concept);
   let reference = own ? builtinReference(own) : '';
   if (!own) {

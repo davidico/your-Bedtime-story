@@ -18,14 +18,14 @@
   "kv_namespaces": [{ "binding": "FIGURES", "id": "3c60fac640234820bdc346995b346096" }],
   "ratelimits": [
     { "name": "FIGURE_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
-    // Comprensión de frase (/api/understand): una llamada por frase, sin KV.
-    { "name": "UNDERSTAND_LIMITER", "namespace_id": "1003", "simple": { "limit": 40, "period": 60 } }
+    // Comprensión de frase (/api/understand): una llamada por frase; tope diario UNDERSTAND_DAILY_CAP (contador aproximado en KV).
+    { "name": "UNDERSTAND_LIMITER", "namespace_id": "1003", "simple": { "limit": 15, "period": 60 } }
   ],
   // IA de dibujo por defecto: Workers AI (gratis, sin clave). Si existe el secreto ANTHROPIC_API_KEY, manda Claude.
   // AI_MODEL (var opcional) cambia el modelo de Workers AI (por defecto @cf/openai/gpt-oss-120b).
   "ai": { "binding": "AI" },
   // Secretos (no van aquí): `wrangler secret put FAMILY_CODES` y, si se quiere Claude, `wrangler secret put ANTHROPIC_API_KEY`.
-  "vars": { "DAILY_FIGURE_CAP": "300", "ALLOWED_ORIGINS": "https://your-bedtime-story.davidcueva-dico.workers.dev" },
+  "vars": { "DAILY_FIGURE_CAP": "300", "VARIANT_DAILY_CAP": "60", "UNDERSTAND_DAILY_CAP": "3000", "ALLOWED_ORIGINS": "https://your-bedtime-story.davidcueva-dico.workers.dev" },
   "env": {
     // `npx wrangler deploy --env preview`: KV, límites y secretos propios (código de familia distinto).
     // kv_namespaces, ratelimits, vars y ai no se heredan: hay que repetirlos en cada entorno.
@@ -34,9 +34,9 @@
       "kv_namespaces": [{ "binding": "FIGURES", "id": "9a84529c85f7419a862e1a78cfb058fe" }],
       "ratelimits": [
         { "name": "FIGURE_LIMITER", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } },
-        { "name": "UNDERSTAND_LIMITER", "namespace_id": "1004", "simple": { "limit": 40, "period": 60 } }
+        { "name": "UNDERSTAND_LIMITER", "namespace_id": "1004", "simple": { "limit": 15, "period": 60 } }
       ],
-      "vars": { "DAILY_FIGURE_CAP": "300", "ALLOWED_ORIGINS": "" }
+      "vars": { "DAILY_FIGURE_CAP": "300", "VARIANT_DAILY_CAP": "60", "UNDERSTAND_DAILY_CAP": "3000", "ALLOWED_ORIGINS": "" }
     }
   }
 }

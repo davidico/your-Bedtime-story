@@ -16,11 +16,28 @@ const TERMS = [
 ];
 const SET = new Set(TERMS.map(normalizeConcept));
 
-/** true si alguna palabra del texto (ya normalizado o no) está en la lista negra. */
-export const isBlocked = text => normalizeConcept(text).split(' ').some(w => SET.has(w));
+// Diminutivos y aumentativos ("pistolita", "cervecita", "pistolota"): se quita el sufijo y se prueban las terminaciones
+// habituales de la raíz (c → z, qu → c). Ya viene en singular (normalizeConcept).
+const SUFFIXES = ['ecito', 'ecita', 'cito', 'cita', 'ito', 'ita', 'illo', 'illa', 'ote', 'ota', 'azo', 'aza'];
+function forms(w) {
+  const out = [w];
+  for (const suf of SUFFIXES) {
+    if (!w.endsWith(suf) || w.length - suf.length < 3) continue;
+    const b = w.slice(0, -suf.length);
+    out.push(b, b + 'a', b + 'o', b + 'e');
+    if (b.endsWith('c')) out.push(b.slice(0, -1) + 'za', b.slice(0, -1) + 'zo');
+    if (b.endsWith('qu')) out.push(b.slice(0, -2) + 'ca', b.slice(0, -2) + 'co');
+    if (b.endsWith('gu')) out.push(b.slice(0, -2) + 'ga', b.slice(0, -2) + 'go');
+  }
+  return out;
+}
+const hit = w => forms(w).some(f => SET.has(f));
+
+/** true si alguna palabra del texto (ya normalizado o no), o su forma sin diminutivo/aumentativo, está en la lista negra. */
+export const isBlocked = text => normalizeConcept(text).split(' ').some(hit);
 
 // En frases enteras (comprensión) hay palabras de la lista que casi siempre son otra cosa: "el lobo vino a casa"
 // (venir). Esas no bloquean la frase; si el modelo propone dibujarlas, la op se cae igualmente (isBlocked sobre la op).
 const VERB_LIKE = new Set(['vino']);
 /** true si alguna palabra de la frase está en la lista negra (salvo las que suelen ser verbos). */
-export const isBlockedSentence = text => normalizeConcept(text).split(' ').some(w => SET.has(w) && !VERB_LIKE.has(w));
+export const isBlockedSentence = text => normalizeConcept(text).split(' ').some(w => !VERB_LIKE.has(w) && hit(w));
