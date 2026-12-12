@@ -1,6 +1,6 @@
 # Your Story
 
-Cuenta un cuento en voz alta y se dibuja solo. Dibujos sencillos, a lápiz y con colores planos, siempre iguales para que un niño pequeño los reconozca.
+Cuenta un cuento en voz alta y se dibuja solo. Dibujos sencillos, a lápiz y coloreados con cera, siempre iguales para que un niño pequeño los reconozca.
 
 - Reconocimiento de voz en español con la Web Speech API del navegador (sin servidor, sin claves).
 - Opcional: con un código de familia, la IA dibuja también palabras que no están en la lista (ver abajo).
@@ -18,6 +18,8 @@ lib/scene.js    → motor de escena: colocación, relaciones, cámara, dibujo a 
 lib/useSpeech.js→ hook de reconocimiento de voz continuo
 lib/ai.js       → cliente de la API de figuras (código de familia, caché local)
 lib/director.js → reparte palabras: conocidas a la escena, desconocidas a la IA
+lib/figure-format.js → formato de las figuras de la IA (v2: curvas), saneado y expansión
+lib/seed-*.js   → lista y recorrido de la siembra (página /semilla)
 worker/         → Worker de Cloudflare: /api/figure (Claude o simulación) + web estática
 public/         icono y manifest (se puede añadir a la pantalla de inicio)
 ```
@@ -42,9 +44,14 @@ Las palabras de la lista se dibujan siempre, sin red. Con un **código de famili
 
 ## IA de dibujo
 
-- **Por defecto, Workers AI** (binding `AI` en `wrangler.jsonc`, modelo `@cf/openai/gpt-oss-120b`): gratis dentro del plan gratuito de Cloudflare y sin ninguna clave. Es lento (12–43 s por figura): la primera vez que sale una palabra nueva el navegador deja de esperar a los 8 s, pero el Worker termina de dibujarla y la guarda; la siguiente vez sale al instante. Lo que tarde más de ~38 s se pierde y se reintenta en la siguiente mención. Para otro modelo, añade `AI_MODEL` en `vars`.
-- **Claude**, si existe el secreto `ANTHROPIC_API_KEY` (`npx wrangler secret put ANTHROPIC_API_KEY`): más rápido (cabe en los 8 s), de pago. Para volver a Workers AI: `npx wrangler secret delete ANTHROPIC_API_KEY`.
+- **Claude Sonnet 5.5** si existe el secreto `ANTHROPIC_API_KEY` (`npx wrangler secret put ANTHROPIC_API_KEY`; así está en producción). Esfuerzo `medium`, hasta 8000 tokens, 25 s como máximo por figura y sin reintentos. Para probar otro modelo de Claude, añade `CLAUDE_MODEL` en `vars` (p. ej. `claude-opus-5-5`). Si Claude rechaza una palabra por seguridad, queda bloqueada (no se prueba con otro modelo).
+- **Sin clave, Workers AI** (binding `AI`, modelo `@cf/openai/gpt-oss-120b`, gratis). Para otro modelo, `AI_MODEL` en `vars`. Para volver a Workers AI: `npx wrangler secret delete ANTHROPIC_API_KEY`.
+- **Espera:** la primera vez que sale una palabra nueva, el garabato de espera aguanta hasta **20 s**. Si tarda más, el navegador deja de esperar pero el Worker termina la figura y la guarda; la siguiente vez sale al instante.
 - `MOCK_AI=1` (solo en local) usa figuras de prueba sin red.
+
+**Estilo v2.** Las figuras de la IA usan curvas (`blob`: forma cerrada de curvas suaves; `curve`: trazo curvo), hasta 30 piezas, ojos con brillo, mejillas rosadas, barrigas y manchas en tonos claros. Todos los rellenos (también los 40 dibujos propios) llevan textura de cera. Al estrenar el estilo se subió la versión de la caché (`fig:v2:` en KV, `ys:fig:v3` en el navegador): cada palabra se vuelve a dibujar una vez, en el estilo nuevo, la primera vez que se nombra.
+
+**Sembrar el estilo nuevo (`/semilla`).** Para no esperar a que cada palabra salga en un cuento, abre en el ordenador `https://TU-DOMINIO/semilla/?codigo=EL-CODIGO` (la página no está enlazada en la app) y pulsa **Empezar**: pide una a una ~200 palabras de cuento (`lib/seed-words.js`), enseña cada dibujo y un resumen al final. Se puede parar y seguir otro día (salta lo ya hecho). Si sale un aviso de límite (429), de código (401) o de servicio caído (503), se para: lo hecho queda guardado. Gasta unas 200 de las `DAILY_FIGURE_CAP` (300) figuras nuevas del día. Con Sonnet, calcula unos 2–4 céntimos por figura (a medir): sembrar todo puede costar 4–8 $, así que revisa el límite mensual de la consola antes (ver abajo).
 
 ## Probar en local con el Worker (`npm run preview`)
 
@@ -76,7 +83,7 @@ Un solo Worker sirve la web estática (`/out`) y la API (`/api/*`). Toda la conf
 
 **Entorno de pruebas** (`preview`): tiene su propio KV y sus propios secretos. Crea el KV con `npx wrangler kv namespace create FIGURES --env preview`, pega el id en `env.preview`, repite el paso 3 con `--env preview` (con un código de familia distinto) y publica con `npx wrangler deploy --env preview`.
 
-**Límite de gasto** (solo con Claude): usa una clave de un workspace propio y pon en la consola de Anthropic (**Settings → Limits**) un límite de gasto mensual de **10 $**. Es el último cortafuegos: además, el Worker limita a 20 figuras por minuto por código y dirección IP, y a `DAILY_FIGURE_CAP` figuras nuevas al día en total. Un cuento típico cuesta céntimos.
+**Límite de gasto** (solo con Claude): usa una clave de un workspace propio y pon en la consola de Anthropic (**Settings → Limits**) un límite de gasto mensual de **10 $**. Es el último cortafuegos: además, el Worker limita a 20 figuras por minuto por código y dirección IP, y a `DAILY_FIGURE_CAP` figuras nuevas al día en total. Cada palabra nueva se paga una sola vez (luego sale de la caché); un cuento típico cuesta céntimos.
 
 ## Subir a GitHub por primera vez
 
@@ -92,7 +99,7 @@ git push -u origin main
 
 ## Añadir palabras nuevas
 
-1. Dibuja la figura en `lib/figures.js` dentro de una caja de 100×100 (el suelo es y=100) con `S()` (forma con relleno) y `L()` (línea). Indica `band` (`sky`, `ground`, `water`) y `size` (alto en píxeles).
+1. Dibuja la figura en `lib/figures.js` dentro de una caja de 100×100 (el suelo es y=100) con `S()` (forma con relleno; la textura de cera se pone sola) y `L()` (línea). Indica `band` (`sky`, `ground`, `water`) y `size` (alto en píxeles).
 2. Añade la palabra y sus variantes (diminutivos, sinónimos) en `WORDS` de `lib/vocab.js`, sin tildes.
 
 ## Navegadores

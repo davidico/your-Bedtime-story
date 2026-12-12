@@ -48,3 +48,18 @@ summary { cursor: pointer; }
 form { display: flex; gap: 8px; flex: 1 1 260px; min-width: 0; margin-top: 8px; }
 input { flex: 1; min-width: 0; font: 1rem var(--ui); padding: 10px 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--chip); color: var(--fg); }
 @media (max-width: 480px) { h1 { font-size: 1.8rem; } .caption { font-size: 1.3rem; } }
+
+/* /semilla: página de la dueña para sembrar la caché */
+.seed p { margin: 0; line-height: 1.5; }
+.seed .big { font-size: 1.3rem; padding: 16px 36px; background: var(--accent); border-color: var(--accent); color: #fff; }
+.seed .big:disabled { opacity: .45; cursor: not-allowed; }
+.seed .msg { padding: 10px 12px; border-radius: 8px; background: var(--chip); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.seed .msg.err { border-color: var(--accent); }
+.seed .progress { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+.seed .bar { flex: 1; height: 12px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.seed .bar span { display: block; height: 100%; background: var(--hl); transition: width .3s; }
+.seed .thumbs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.seed .thumbs li { background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: .85rem; text-align: center; }
+.seed .thumbs canvas, .seed .thumbs .empty { width: 100%; max-width: 120px; aspect-ratio: 1; border-radius: 6px; background: #fbfaf6; }
+.seed .thumbs small { color: var(--muted); }
+.seed .thumbs .s-error small, .seed .thumbs .s-blocked small { color: var(--accent); }
