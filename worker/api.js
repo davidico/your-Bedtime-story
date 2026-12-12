@@ -81,6 +81,7 @@ export async function handleApi(request, env, { generate, understand } = {}, ctx
 // IPv6: una casa suele tener un /64 entero, así que el límite va por prefijo (las 4 primeras partes); IPv4, tal cual.
 export function ipKey(ip) {
   if (!ip.includes(':')) return ip;
+  const v4 = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i); if (v4) return v4[1]; // IPv4 mapeada: es esa IPv4
   const [head, tail = ''] = ip.toLowerCase().split('::');
   const a = head ? head.split(':') : [], b = tail ? tail.split(':') : [];
   const full = ip.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;

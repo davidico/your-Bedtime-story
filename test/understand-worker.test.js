@@ -225,6 +225,7 @@ test('límites por prefijo /64 en IPv6 (IPv4 tal cual), en las dos rutas', async
   expect(ipKey('2001:db8:85a3:1:2:3:4:5')).toBe('2001:db8:85a3:1::/64');
   expect(ipKey('2001:0db8:85a3:0001::9')).toBe('2001:db8:85a3:1::/64');
   expect(ipKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+  expect(ipKey('::ffff:1.2.3.4')).toBe('1.2.3.4'); expect(ipKey('::FFFF:10.0.0.7')).toBe('10.0.0.7');
   await call({ sentence: 'un gato muy contento' }, { 'CF-Connecting-IP': '2001:db8:85a3:1:aaaa::1' });
   await call({ sentence: 'un gato muy contento' }, { 'CF-Connecting-IP': '2001:db8:85a3:1:bbbb::2' });
   expect(keys).toEqual(['abc:2001:db8:85a3:1::/64', 'abc:2001:db8:85a3:1::/64']);
