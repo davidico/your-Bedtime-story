@@ -2,7 +2,7 @@ import { createFigureGenerator, createWorkersAIGenerator, parseAIResult } from '
 import { FIGURE_SYSTEM_PROMPT, buildFigurePrompt } from '../worker/prompts/figure.js';
 import { FIGURE_EXAMPLES } from '../worker/prompts/figure-examples.js';
 import { FIGURE_SCHEMA, sanitizeFigure, expandFigure } from '../lib/figure-format.js';
-import { FIG, isBuiltinKey } from '../lib/figures.js';
+import { FIG, P, isBuiltinKey, tintPrims } from '../lib/figures.js';
 
 // Cliente falso: guarda los argumentos de messages.create y devuelve la respuesta configurada (o lanza).
 function fakeClient(response) {
@@ -17,13 +17,13 @@ const PANDA = { status: 'ok', canonical: 'panda', band: 'ground', size: 120, lay
   { t: 'ellipse', n: [50, 75, 24, 18], color: 'white' }, { t: 'circle', n: [50, 45, 15], color: 'white' },
   { t: 'dot', n: [45, 43, 2], color: 'ink' }] };
 
-test('petición correcta: Sonnet 5.5, effort medium, 8000 tokens, sin thinking, prefill ni temperature', async () => {
+test('petición correcta: Sonnet 5.5, effort medium, 8000 tokens, thinking between_tools, sin prefill ni temperature', async () => {
   const c = fakeClient({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(PANDA) }] });
   const out = await createFigureGenerator({ client: c })('panda');
   const a = c.lastArgs();
-  expect(a.model).toBe('claude-sonnet-5-5'); expect(a.max_tokens).toBe(8000); expect('thinking' in a).toBe(false);
+  expect(a.model).toBe('claude-sonnet-5-5'); expect(a.max_tokens).toBe(8000); expect(a.thinking).toEqual({ type: 'between_tools' });
   expect('temperature' in a).toBe(false); expect(a.messages.every(m => m.role === 'user')).toBe(true);
-  expect(Object.keys(a).sort()).toEqual(['max_tokens', 'messages', 'model', 'output_config', 'system']);
+  expect(Object.keys(a).sort()).toEqual(['max_tokens', 'messages', 'model', 'output_config', 'system', 'thinking']);
   expect(a.output_config).toEqual({ effort: 'medium', format: { type: 'json_schema', schema: FIGURE_SCHEMA } });
   expect(a.system[0]).toMatchObject({ type: 'text', text: FIGURE_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } });
   expect(a.messages).toEqual([{ role: 'user', content: '<concepto>panda</concepto>' }]);
@@ -85,6 +85,10 @@ test('ejemplos v2: pasan el saneado sin cambiar, usan curvas y caras, y están t
     expect(expandFigure(ex).draw().every(p => p.pts.length >= 2)).toBe(true);
   }
   expect(FIGURE_EXAMPLES.every(e => e.prims.some(p => p.t === 'blob'))).toBe(true);
+  // hocicos, barrigas y manchas en otro color que main: "un panda rojo" no tiñe el hocico
+  for (const ex of FIGURE_EXAMPLES) expect(ex.prims.some(p => p.t !== 'dot' && !['line', 'curve'].includes(p.t) && p.color !== ex.main)).toBe(true);
+  const panda = FIGURE_EXAMPLES[0], tinted = tintPrims(expandFigure(panda).draw(), 'white', 'red');
+  expect(tinted.filter(p => p.fill === P.red && !p.nostroke)).toHaveLength(2); // solo cuerpo y cabeza
   // los animales llevan ojos con brillo blanco
   for (const ex of FIGURE_EXAMPLES.slice(0, 4)) {
     expect(ex.prims.some(p => p.t === 'dot' && p.color === 'ink')).toBe(true);

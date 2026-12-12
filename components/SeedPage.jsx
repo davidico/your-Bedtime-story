@@ -3,7 +3,7 @@
 // nuevo. Usa el mismo código de familia que la app (guardado o ?codigo=), nunca lo muestra, y se puede reanudar.
 import { useEffect, useRef, useState } from 'react';
 import { createAI } from '@/lib/ai';
-import { runSeed, trackedFetch } from '@/lib/seed-runner';
+import { runSeed, trackedFetch, pauseMessage } from '@/lib/seed-runner';
 import { SEED_WORDS } from '@/lib/seed-words';
 import { lookupNoun, norm } from '@/lib/vocab';
 import { normalizeConcept } from '@/lib/figure-format';
@@ -13,7 +13,6 @@ const FETCH_TIMEOUT_MS = 60000; // la siembra puede esperar más que el cuento
 const isLocal = w => !!lookupNoun(norm(w));
 const STOP_MSG = {
   401: 'El código de familia no vale. Abre esta página con el enlace de tu código y vuelve a pulsar Empezar.',
-  429: 'Se ha llegado al límite (por minuto o el de hoy). Lo hecho queda guardado: vuelve más tarde y pulsa Empezar para seguir.',
   503: 'El servicio no está disponible ahora mismo. Inténtalo dentro de un rato; lo hecho queda guardado.',
 };
 const LABEL = { ok: 'nuevo', cached: 'ya estaba', builtin: 'dibujo propio', local: 'de la lista', not_drawable: 'no se dibuja', blocked: 'bloqueado', error: 'falló' };
@@ -36,6 +35,7 @@ export default function SeedPage() {
   const [items, setItems] = useState([]);
   const [result, setResult] = useState(null);
   const [pending, setPending] = useState(null);
+  const [pausedUntil, setPausedUntil] = useState(0); // pausa por 429: el botón espera hasta entonces
 
   if (!aiRef.current) {
     fetchRef.current = trackedFetch((...a) => fetch(...a));
@@ -56,6 +56,12 @@ export default function SeedPage() {
     return off;
   }, []);
 
+  useEffect(() => { // al acabar la pausa, el botón vuelve a estar activo
+    if (!pausedUntil) return;
+    const t = setTimeout(() => setPausedUntil(0), Math.max(0, pausedUntil - Date.now()) + 500);
+    return () => clearTimeout(t);
+  }, [pausedUntil]);
+
   async function start() {
     stopRef.current = false; setRunning(true); setResult(null); setItems([]); setProgress({ done: 0, word: '' });
     const r = await runSeed({
@@ -65,7 +71,7 @@ export default function SeedPage() {
         setItems(list => [...list, st]);
       },
     });
-    setResult(r); setRunning(false); setPending(countPending());
+    setResult(r); setRunning(false); setPending(countPending()); setPausedUntil(r.retryAt || 0);
   }
 
   const total = SEED_WORDS.length, pct = Math.round(100 * progress.done / total);
@@ -76,12 +82,12 @@ export default function SeedPage() {
       <p>Cada palabra se dibuja una vez y queda guardada para todos los dispositivos: luego, en el cuento, sale al instante.
         Puede tardar un buen rato (unos segundos por palabra). Si se para, vuelve a pulsar <b>Empezar</b>: sigue donde lo dejó.</p>
       {codeStatus === 'none' && <p className="msg err">Falta el código de familia. Abre esta página con tu enlace (el mismo de la app, terminado en <code>/semilla/?codigo=…</code>).</p>}
-      {codeStatus === 'rejected' && <p className="msg err">{STOP_MSG[401]}</p>}
+      {codeStatus === 'rejected' && result?.stopped !== 401 && <p className="msg err">{STOP_MSG[401]}</p>}
       {pending !== null && !running && <p>Quedan <b>{pending}</b> de {total} palabras por sembrar en este dispositivo.</p>}
 
       <div className="controls">
         {!running
-          ? <button type="button" className="big" onClick={start} disabled={codeStatus !== 'ok' || pending === 0}>Empezar</button>
+          ? <button type="button" className="big" onClick={start} disabled={codeStatus !== 'ok' || pending === 0 || pausedUntil > 0}>Empezar</button>
           : <button type="button" className="big" onClick={() => { stopRef.current = true; }}>Parar</button>}
       </div>
 
@@ -94,7 +100,8 @@ export default function SeedPage() {
 
       {result && (
         <div className={'msg' + (result.stopped && result.stopped !== 'user' ? ' err' : '')}>
-          {result.stopped && result.stopped !== 'user' ? <p>{STOP_MSG[result.stopped]}</p> : null}
+          {result.stopped === 429 ? <p>{pauseMessage(result.retryAt)}</p> : null}
+          {result.stopped === 401 || result.stopped === 503 ? <p>{STOP_MSG[result.stopped]}</p> : null}
           {result.stopped === 'user' ? <p>Parado. Pulsa Empezar para seguir.</p> : null}
           {!result.stopped ? <p><b>¡Terminado!</b></p> : null}
           <p>Nuevas: {c.ok || 0} · Ya estaban: {c.cached || 0} · Dibujos propios: {(c.builtin || 0) + (c.local || 0)} · No se dibujan: {(c.not_drawable || 0) + (c.blocked || 0)} · Fallaron: {c.error || 0}</p>

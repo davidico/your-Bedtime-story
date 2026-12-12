@@ -155,13 +155,13 @@ Semántica:
 Las figuras generadas se registran en tiempo de ejecución en el mismo registro que usa la escena (`registerFigure(key, def)`, clave con prefijo `g:` para no chocar con las locales). A las figuras locales de `FIG` se les añade el campo `main` para que el recoloreo funcione igual en ambas.
 
 **Estilo v2 (12-12-2026, aprobado por la dueña: "se dibuja demasiado mal").** Sustituye en parte lo de arriba:
-- Tipos nuevos (los de v1 siguen valiendo): `blob` = forma cerrada de Bézier cuadráticas, `n = [x0,y0, cx1,cy1,x1,y1, …]` (vuelve a x0,y0); `curve` = lo mismo, abierta (trazo). Solo números, sin cadenas de ruta SVG. Se expanden muestreando 8 puntos por tramo a la misma lista `pts`, así que bamboleo, trazo animado y relleno no cambian. Los puntos de control cuentan para la caja (ajuste al suelo e idempotencia: la curva queda siempre dentro).
+- Tipos nuevos (los de v1 siguen valiendo): `blob` = forma cerrada de Bézier cuadráticas, `n = [x0,y0, cx1,cy1,x1,y1, …]` (vuelve a x0,y0); `curve` = lo mismo, abierta (trazo). Solo números, sin cadenas de ruta SVG. Se expanden muestreando 6 puntos por tramo a la misma lista `pts`, así que bamboleo, trazo animado y relleno no cambian. Los puntos de control cuentan para la caja (ajuste al suelo e idempotencia: la curva queda siempre dentro).
 - `dot` es ahora un punto relleno sin contorno del color pedido (pupilas de tinta, brillos blancos, mejillas rosas); el tinte nunca cambia los puntos.
 - Límites: 30 primitivas; `blob`/`curve` de 1 a 16 tramos; `poly`/`line` hasta 24 puntos. El esquema JSON sigue igual de estricto (sin min/max).
 - Paleta: se añaden `lgreen`, `lpurple`, `lyellow` (barrigas y hocicos).
 - `FORMAT_VERSION` = `v2` (KV `fig:v2:` / `alias:v2:`) y L1 `ys:fig:v3`: todo se regenera en el estilo nuevo; de las L1 viejas solo pasan los builtin.
 - Textura de cera en todos los rellenos (también los 40 dibujos propios): un patrón de grano hecho una vez, recortado a la unión de los rellenos de cada dibujo (motas claras de día, del color del papel de noche).
-- Generador: `claude-sonnet-5-5` (`CLAUDE_MODEL` lo cambia), `effort: medium`, `max_tokens` 8000, sin `thinking`, 25 s sin reintentos; `refusal` → blocked sin modelo de reserva. Workers AI sigue como respaldo sin clave. El navegador espera 20 s; el Worker termina bajo `ctx.waitUntil`.
+- Generador: `claude-sonnet-5-5` (`CLAUDE_MODEL` lo cambia), `effort: medium`, `max_tokens` 8000, `thinking: { type: "between_tools" }` (pensamiento apagado; `disabled` da 400 en este modelo), 25 s sin reintentos; `refusal` → blocked sin modelo de reserva. Workers AI sigue como respaldo sin clave. El navegador espera 20 s; el Worker termina bajo `ctx.waitUntil`.
 - Prompt nuevo con 6 ejemplos en formato v2 traducidos a mano de los SVG de referencia (panda, vaca, dinosaurio, monstruo) más cohete y seta.
 - Página `/semilla` (no enlazada) para que la dueña siembre ~200 palabras de una en una.
 

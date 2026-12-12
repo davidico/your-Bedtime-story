@@ -19,7 +19,7 @@ export const FIGURE_EXAMPLES = [
     { t: 'dot', n: [57.6, 42.4, 1.6], color: 'ink' },
     { t: 'dot', n: [43, 41.6, 0.6], color: 'white' },
     { t: 'dot', n: [58.2, 41.6, 0.6], color: 'white' },
-    { t: 'ellipse', n: [50, 53, 7, 5], color: 'white' },
+    { t: 'ellipse', n: [50, 53, 7, 5], color: 'sand' },
     { t: 'blob', n: [48, 51, 50, 53, 52, 51, 50, 54, 48, 51], color: 'ink' },
     { t: 'curve', n: [46, 56, 50, 59, 54, 56], color: 'ink' },
     { t: 'dot', n: [36, 55, 3], color: 'pink' },

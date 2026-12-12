@@ -114,15 +114,15 @@ test('blob y curve: longitudes válidas (punto inicial + 1..16 tramos) y figura 
   expect(sanitizeFigure(ok([blob(seg(2)), { t: 'dot', n: [50, 50, 2], color: 'pink' }]))).not.toBeNull();
   expect(sanitizeFigure(ok([{ t: 'poly', n: Array(50).fill(10), color: 'red' }, body, head])).prims).toHaveLength(2); // poly > 24 puntos
 });
-test('quadPts: pasa por los extremos, 8 puntos por tramo; blob cerrado y curve abierta', () => {
+test('quadPts: pasa por los extremos, 6 puntos por tramo; blob cerrado y curve abierta', () => {
   const n = [0, 50, 50, 0, 100, 50, 50, 100, 0, 50];
   const pts = quadPts(n);
-  expect(pts).toHaveLength(17); expect(pts[0]).toEqual([0, 50]); expect(pts[8]).toEqual([100, 50]); expect(pts[16]).toEqual([0, 50]);
-  expect(pts[4]).toEqual([50, 25]); // mitad del tramo: (p0 + 2c + p1) / 4
+  expect(pts).toHaveLength(13); expect(pts[0]).toEqual([0, 50]); expect(pts[6]).toEqual([100, 50]); expect(pts[12]).toEqual([0, 50]);
+  expect(pts[3]).toEqual([50, 25]); // mitad del tramo: (p0 + 2c + p1) / 4
   const f = sanitizeFigure(ok([{ t: 'blob', n, color: 'green' }, { t: 'curve', n: [10, 90, 50, 70, 90, 90], color: 'red' }, { t: 'dot', n: [40, 40, 1.5], color: 'white' }]));
   const [b, c, d] = expandFigure(f).draw();
-  expect(b.closed).toBe(true); expect(b.pts).toHaveLength(16); expect(b.fill).toBe('#6fae5b'); // el punto final repetido se quita
-  expect(c.closed).toBe(false); expect(c.color).toBe('#e2533f'); expect(c.pts).toHaveLength(9);
+  expect(b.closed).toBe(true); expect(b.pts).toHaveLength(12); expect(b.fill).toBe('#6fae5b'); // el punto final repetido se quita
+  expect(c.closed).toBe(false); expect(c.color).toBe('#e2533f'); expect(c.pts).toHaveLength(7);
   expect(d).toMatchObject({ fill: '#fbfaf6', nostroke: true, closed: true }); // dot del color pedido, sin contorno
   // en suelo, el punto (de control) más bajo toca y=100
   expect(Math.max(...f.prims.flatMap(p => p.t === 'dot' ? [p.n[1] + p.n[2]] : p.n.filter((_, i) => i % 2)))).toBe(100);

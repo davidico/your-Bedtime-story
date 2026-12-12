@@ -7,8 +7,9 @@ export const CLAUDE_MODEL = 'claude-sonnet-5-5';
 
 /**
  * Generador con Claude (Sonnet 5.5 por defecto; la variable CLAUDE_MODEL lo cambia). `client` es un cliente de
- * @anthropic-ai/sdk (o uno falso en pruebas). Sin `thinking` (en este modelo no se puede apagar: se controla con
- * effort), sin prefill ni temperature. Devuelve (word) => Promise<raw|null>: rechazo → blocked (es nuestra regla de
+ * @anthropic-ai/sdk (o uno falso en pruebas). `thinking: { type: 'between_tools' }` apaga el pensamiento en Sonnet 5.5
+ * (`disabled` da 400; `between_tools` solo vale con effort ≤ high): sin pensar, la figura cabe en los 25 s. Sin prefill
+ * ni temperature. Devuelve (word) => Promise<raw|null>: rechazo → blocked (es nuestra regla de
  * seguridad infantil: sin modelo de reserva); max_tokens, JSON roto o error del SDK → null.
  * `onUsage(usage)` recibe response.usage para medir coste y aciertos de caché.
  */
@@ -17,7 +18,7 @@ export function createFigureGenerator({ client, model = CLAUDE_MODEL, onUsage } 
     let res;
     try {
       res = await client.messages.create({
-        model, max_tokens: 8000,
+        model, max_tokens: 8000, thinking: { type: 'between_tools' },
         system: [{ type: 'text', text: FIGURE_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
         output_config: { effort: 'medium', format: { type: 'json_schema', schema: FIGURE_SCHEMA } },
         messages: [{ role: 'user', content: `<concepto>${word}</concepto>` }],
