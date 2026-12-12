@@ -8,6 +8,7 @@ import { SEED_WORDS } from '@/lib/seed-words';
 import { lookupNoun, norm } from '@/lib/vocab';
 import { normalizeConcept } from '@/lib/figure-format';
 import { drawThumbnail } from '@/lib/scene';
+import { APP_VERSION } from '@/lib/version';
 // Mientras la IA esté abierta a todos, la app usa este código público (está en FAMILY_CODES del Worker). Vacío = solo con código.
 const PUBLIC_CODE = process.env.NEXT_PUBLIC_PUBLIC_CODE ?? 'publico';
 
@@ -119,6 +120,7 @@ export default function SeedPage() {
           </li>
         ))}
       </ul>
+      <p className="ver">Your Story v{APP_VERSION}</p>
     </main>
   );
 }

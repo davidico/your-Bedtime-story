@@ -1,12 +1,13 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Scene } from '@/lib/scene';
+import { Scene, viewWidthFor } from '@/lib/scene';
 import { tokens, isEvent, VOCAB_LIST } from '@/lib/vocab';
 import { W, H } from '@/lib/figures';
 import { useSpeech } from '@/lib/useSpeech';
 import { createAI } from '@/lib/ai';
 import { createDirector } from '@/lib/director';
 import { createCharacters } from '@/lib/characters';
+import { APP_VERSION } from '@/lib/version';
 // Mientras la IA esté abierta a todos, la app usa este código público (está en FAMILY_CODES del Worker). Vacío = solo con código.
 const PUBLIC_CODE = process.env.NEXT_PUBLIC_PUBLIC_CODE ?? 'publico';
 
@@ -34,6 +35,7 @@ export default function StoryCanvas() {
   const [interim, setInterim] = useState('');
   const [codeStatus, setCodeStatus] = useState('none'); // código de familia: 'none' | 'ok' | 'rejected' (solo lo ve el adulto)
   const [forgotten, setForgotten] = useState(false);
+  const [viewW, setViewW] = useState(W); // anchura de mundo visible: en móvil menos (más cerca) y la hoja más alta
 
   if (!sceneRef.current) sceneRef.current = new Scene();
   const directorRef = useRef(null), aiRef = useRef(null);
@@ -58,8 +60,24 @@ export default function StoryCanvas() {
 
   const { listening, supported, status, toggle } = useSpeech({ tokenize, onEvents, onCaption, onFinal });
 
+  // tamaño del lienzo: píxeles reales (nítido en móvil) y, en pantallas estrechas, cámara más cerca (lib/scene viewWidthFor)
+  const fit = useCallback(() => {
+    const cv = canvasRef.current; if (!cv) return;
+    const css = cv.parentElement.clientWidth || W, vw = viewWidthFor(css), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    sceneRef.current.setView(css); setViewW(vw);
+    const w = Math.round(css * dpr), h = Math.round(css * H / vw * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  }, []);
+  useEffect(() => {
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;
+    ro?.observe(canvasRef.current.parentElement);
+    window.addEventListener('resize', fit);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', fit); };
+  }, [fit]);
+
   // bucle de dibujo
   useEffect(() => {
+    fit(); // antes de la apertura: lo primero ya se coloca dentro de lo que se ve
     const ctx = canvasRef.current.getContext('2d');
     // enlace /?codigo=…: se guarda el código y se quita de la URL (que no quede en el historial ni al compartir);
     // un ?codigo= vacío no borra el código bueno que ya hubiera
@@ -75,7 +93,7 @@ export default function StoryCanvas() {
     raf = requestAnimationFrame(loop);
     tell(OPENING, false);
     return () => { cancelAnimationFrame(raf); unsubscribe(); };
-  }, [tell]);
+  }, [tell, fit]);
 
   // "Hoja nueva": borra la escena pero no los personajes guardados (vuelven si se les nombra)
   const clear = () => { clearTimeout(demoRef.current); directorRef.current.reset(); sceneRef.current.clear(); setWords([]); setInterim(''); };
@@ -95,13 +113,16 @@ export default function StoryCanvas() {
     <main className="wrap">
       <header>
         <h1>Your Story<small>Cuenta un cuento en voz alta y se dibuja solo</small></h1>
-        <button id="mic" type="button" className={'mic' + (listening ? ' on' : '')} onClick={toggle} disabled={!supported} aria-pressed={listening}>
-          <span className="dot" aria-hidden="true" />
-          {listening ? 'Escuchando… (parar)' : 'Empezar a contar'}
-        </button>
+        <div className="micbar">
+          <button id="mic" type="button" className={'mic' + (listening ? ' on' : '')} onClick={toggle} disabled={!supported} aria-pressed={listening}>
+            <span className="dot" aria-hidden="true" />
+            {listening ? 'Escuchando… (parar)' : 'Empezar a contar'}
+          </button>
+          <span className="ver" aria-label={'Versión ' + APP_VERSION}>v{APP_VERSION}</span>
+        </div>
       </header>
 
-      <div className="sheet"><canvas ref={canvasRef} width={W} height={H} aria-label="Dibujo del cuento" /></div>
+      <div className="sheet"><canvas ref={canvasRef} width={W} height={H} style={{ aspectRatio: `${viewW} / ${H}` }} aria-label="Dibujo del cuento" /></div>
 
       <div className="caption" aria-live="polite">
         {words.map((t, i) => <span key={i} className={t.kind === 'noun' ? 'k' : (t.kind === 'none' || t.kind === 'art') ? 'w' : 'c'}>{t.raw} </span>)}
