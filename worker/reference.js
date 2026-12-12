@@ -1,6 +1,8 @@
 // Figura de referencia para una variante con detalle (decisión 25): el modelo recibe la figura base (hecha a mano o
 // ya generada) para conservar proporciones, colores y colocación, y solo añade lo que dice el detalle.
 import { FIG, P } from '../lib/figures.js';
+import { BUILTIN_FIGS } from '../lib/builtin-figures.js';
+import { sanitizeFigure } from '../lib/figure-format.js';
 
 const KEY_OF = Object.fromEntries(Object.entries(P).map(([k, v]) => [v, k]));
 const i1 = v => Math.round(v * 10) / 10;
@@ -10,6 +12,8 @@ const thin = pts => { const k = Math.max(1, Math.ceil(pts.length / 12)); return 
 /** Figura de FIG (puntos ya expandidos) → JSON compacto en el formato de primitivas (poly/line/dot). */
 export function builtinReference(key) {
   const fig = FIG[key]; if (!fig || fig.band === 'fixed') return '';
+  // las hechas a mano ya son figura JSON v2 (curvas): van tal cual, como las generadas
+  if (Object.hasOwn(BUILTIN_FIGS, key)) return figureReference(sanitizeFigure(BUILTIN_FIGS[key]));
   const prims = fig.draw().map(p => {
     const color = (p.fill || p.color) ? KEY_OF[p.fill || p.color] || 'ink' : 'ink';
     if (p.nostroke) {
