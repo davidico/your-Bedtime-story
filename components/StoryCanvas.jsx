@@ -6,6 +6,7 @@ import { W, H } from '@/lib/figures';
 import { useSpeech } from '@/lib/useSpeech';
 import { createAI } from '@/lib/ai';
 import { createDirector } from '@/lib/director';
+import { createCharacters } from '@/lib/characters';
 // Mientras la IA esté abierta a todos, la app usa este código público (está en FAMILY_CODES del Worker). Vacío = solo con código.
 const PUBLIC_CODE = process.env.NEXT_PUBLIC_PUBLIC_CODE ?? 'publico';
 
@@ -32,22 +33,30 @@ export default function StoryCanvas() {
   const [words, setWords] = useState([]);   // subtítulos confirmados
   const [interim, setInterim] = useState('');
   const [codeStatus, setCodeStatus] = useState('none'); // código de familia: 'none' | 'ok' | 'rejected' (solo lo ve el adulto)
+  const [forgotten, setForgotten] = useState(false);
 
   if (!sceneRef.current) sceneRef.current = new Scene();
   const directorRef = useRef(null), aiRef = useRef(null);
   if (!directorRef.current) {
     aiRef.current = createAI({ fetchImpl: (...a) => fetch(...a), storage: safeLocalStorage(), apiBase: process.env.NEXT_PUBLIC_API_BASE || '', defaultCode: PUBLIC_CODE });
-    directorRef.current = createDirector({ scene: sceneRef.current, ai: aiRef.current });
+    // personajes con nombre: se guardan solo en este dispositivo (localStorage) y sobreviven a "Hoja nueva"
+    directorRef.current = createDirector({ scene: sceneRef.current, ai: aiRef.current, characters: createCharacters(safeLocalStorage()) });
   }
 
   const onEvents = useCallback(evs => directorRef.current.onEvents(evs), []);
+  // la vía rápida reconoce los nombres ya registrados ("Toby") como referencia a su personaje
+  const tokenize = useCallback(text => tokens(text, { names: directorRef.current.names() }), []);
+  const onFinal = useCallback(text => directorRef.current.sentence(text), []);
   const onCaption = useCallback((finalText, live) => {
     if (finalText) setWords(w => w.concat(tokens(finalText)).slice(-14));
     setInterim(live);
   }, []);
-  const tell = useCallback(text => { onCaption(text, ''); onEvents(tokens(text).filter(isEvent)); }, [onCaption, onEvents]);
+  // understand: false para los textos de la app (apertura y cuento de ejemplo): no gastan comprensión
+  const tell = useCallback((text, understand = true) => {
+    onCaption(text, ''); onEvents(tokenize(text).filter(isEvent)); directorRef.current.sentence(text, { understand });
+  }, [onCaption, onEvents, tokenize]);
 
-  const { listening, supported, status, toggle } = useSpeech({ tokenize: tokens, onEvents, onCaption });
+  const { listening, supported, status, toggle } = useSpeech({ tokenize, onEvents, onCaption, onFinal });
 
   // bucle de dibujo
   useEffect(() => {
@@ -64,14 +73,16 @@ export default function StoryCanvas() {
     setCodeStatus(ai.codeStatus());
     let raf; const loop = now => { sceneRef.current.frame(ctx, now); raf = requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop);
-    tell(OPENING);
+    tell(OPENING, false);
     return () => { cancelAnimationFrame(raf); unsubscribe(); };
   }, [tell]);
 
-  const clear = () => { clearTimeout(demoRef.current); sceneRef.current.clear(); setWords([]); setInterim(''); };
+  // "Hoja nueva": borra la escena pero no los personajes guardados (vuelven si se les nombra)
+  const clear = () => { clearTimeout(demoRef.current); directorRef.current.reset(); sceneRef.current.clear(); setWords([]); setInterim(''); };
+  const forget = () => { directorRef.current.forget(); setForgotten(true); };
   const demo = () => {
     clear(); let i = 0;
-    const step = () => { if (i < STORY.length) { tell(STORY[i++]); demoRef.current = setTimeout(step, 2800); } };
+    const step = () => { if (i < STORY.length) { tell(STORY[i++], false); demoRef.current = setTimeout(step, 2800); } };
     step();
   };
   const onCode = e => {
@@ -109,6 +120,8 @@ export default function StoryCanvas() {
         <p>“Noche” oscurece la hoja y “día” la aclara. Los plurales dibujan varios. “Bosque” planta árboles y “jardín” flores. Un pez o un barco traen el mar.</p>
         <p>Colocar: “un gato <b>sobre</b> la casa”, “una niña <b>junto a</b> un perro”, “un oso <b>dentro de</b> la casa”. Tamaño: “un dragón <b>grande</b>”, “una casita <b>pequeña</b>”.</p>
         <p>Cámara: “miro a la <b>izquierda</b>”, “<b>caminamos hacia</b> el castillo”, “<b>volvemos</b>”.</p>
+        <p>Con código, entiende el cuento: “un perro que <b>se llamaba Toby</b>” y luego “<b>Toby</b> saltó sobre el coche” es el mismo perro; “un monstruo <b>con tres ojos</b>” se redibuja con tres ojos; “había dinosaurios” dibuja dinosaurios. Los personajes con nombre se recuerdan en este dispositivo, también en otros cuentos.</p>
+        <p><button type="button" onClick={forget}>Olvidar personajes</button> {forgotten && 'Listo: ya no recuerda a ningún personaje.'}</p>
         <form onSubmit={onType}><input id="frase" name="frase" placeholder="Sin micrófono: escribe una frase" autoComplete="off" /><button type="submit">Dibujar</button></form>
         <p><b>Código de familia.</b> Con él, también dibuja palabras nuevas que no están en la lista. {{
           none: 'Sin código, dibuja solo las palabras de la lista.',
@@ -116,7 +129,7 @@ export default function StoryCanvas() {
           rejected: 'El código no vale: revísalo o pide uno nuevo. Mientras, dibuja las palabras de la lista y las que ya aprendió.',
         }[codeStatus]}</p>
         <form onSubmit={onCode}><input id="codigo" name="codigo" aria-label="Código de familia" placeholder={codeStatus !== 'none' ? 'Cambiar código (vacío para quitarlo)' : 'Código de familia'} autoComplete="off" autoCapitalize="none" spellCheck={false} /><button type="submit">Guardar</button></form>
-        <p><b>Privacidad.</b> El reconocimiento de voz lo hace el navegador: en Chrome y Safari, el audio lo procesa el servicio de voz del fabricante (Google o Apple). A la IA solo se envía la palabra que hay que dibujar. No guardamos el audio ni el cuento.</p>
+        <p><b>Privacidad.</b> El reconocimiento de voz lo hace el navegador: en Chrome y Safari, el audio lo procesa el servicio de voz del fabricante (Google o Apple). A la IA se envía la palabra que hay que dibujar y, al terminar cada frase, esa frase y la anterior (para entender nombres y detalles). No guardamos el audio ni el cuento; los nombres de los personajes se guardan solo en este dispositivo.</p>
       </details>
     </main>
   );

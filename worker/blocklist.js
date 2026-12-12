@@ -18,3 +18,9 @@ const SET = new Set(TERMS.map(normalizeConcept));
 
 /** true si alguna palabra del texto (ya normalizado o no) está en la lista negra. */
 export const isBlocked = text => normalizeConcept(text).split(' ').some(w => SET.has(w));
+
+// En frases enteras (comprensión) hay palabras de la lista que casi siempre son otra cosa: "el lobo vino a casa"
+// (venir). Esas no bloquean la frase; si el modelo propone dibujarlas, la op se cae igualmente (isBlocked sobre la op).
+const VERB_LIKE = new Set(['vino']);
+/** true si alguna palabra de la frase está en la lista negra (salvo las que suelen ser verbos). */
+export const isBlockedSentence = text => normalizeConcept(text).split(' ').some(w => SET.has(w) && !VERB_LIKE.has(w));

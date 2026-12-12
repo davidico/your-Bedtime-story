@@ -6,6 +6,7 @@ Cuenta un cuento en voz alta y se dibuja solo. Dibujos sencillos, a lápiz y col
 - Opcional: con un código de familia, la IA dibuja también palabras que no están en la lista (ver abajo).
 - Motor de dibujo propio en `<canvas>`: cielo / suelo / mar, trazo animado, noche y día.
 - Entiende colocación ("un gato **sobre** la casa"), tamaño ("un dragón **grande**"), artículos ("**el** gato" = el que ya está) y cámara ("miro a la **izquierda**", "caminamos **hacia** el castillo").
+- Con código, entiende el cuento: nombres ("un perro que se llamaba **Toby**… Toby saltó"), detalles ("un monstruo **con tres ojos**"), colores raros ("de color **aguacate**") y cosas que se cuelan ("**había dinosaurios**").
 
 ## Estructura
 
@@ -17,10 +18,12 @@ lib/vocab.js    → palabras en español → figura, preposiciones, adjetivos, �
 lib/scene.js    → motor de escena: colocación, relaciones, cámara, dibujo a lápiz
 lib/useSpeech.js→ hook de reconocimiento de voz continuo
 lib/ai.js       → cliente de la API de figuras (código de familia, caché local)
-lib/director.js → reparte palabras: conocidas a la escena, desconocidas a la IA
+lib/director.js → reparte palabras: conocidas a la escena, desconocidas a la IA; aplica la comprensión de cada frase
+lib/understand-format.js → contrato de /api/understand (esquema, validación, saneado de ops)
+lib/characters.js → personajes con nombre guardados en el dispositivo
 lib/figure-format.js → formato de las figuras de la IA (v2: curvas), saneado y expansión
 lib/seed-*.js   → lista y recorrido de la siembra (página /semilla)
-worker/         → Worker de Cloudflare: /api/figure (Claude o simulación) + web estática
+worker/         → Worker de Cloudflare: /api/figure y /api/understand (Claude, Workers AI o simulación) + web estática
 public/         icono y manifest (se puede añadir a la pantalla de inicio)
 ```
 
@@ -40,7 +43,7 @@ Las palabras de la lista se dibujan siempre, sin red. Con un **código de famili
 
 - El código se escribe una vez por dispositivo en **Palabras que sabe dibujar y trucos → Código de familia**, o se abre el enlace `https://TU-DOMINIO/?codigo=EL-CODIGO` (la app guarda el código y lo quita de la barra de direcciones). Reparte ese enlace solo a quien quieras.
 - Para quitar un código, vuelve a guardar `FAMILY_CODES` sin él (ver abajo).
-- Privacidad: el reconocimiento de voz lo hace el navegador (en Chrome y Safari, el servicio de voz del fabricante). A la IA solo se envía la palabra que hay que dibujar. No se guarda audio ni el cuento.
+- Privacidad: el reconocimiento de voz lo hace el navegador (en Chrome y Safari, el servicio de voz del fabricante). A la IA se envía la palabra que hay que dibujar y, al cerrar cada frase, esa frase y la anterior. No se guarda audio ni el cuento; los nombres de los personajes solo se guardan en el dispositivo.
 
 ## IA de dibujo
 
@@ -52,6 +55,19 @@ Las palabras de la lista se dibujan siempre, sin red. Con un **código de famili
 **Estilo v2.** Las figuras de la IA usan curvas (`blob`: forma cerrada de curvas suaves; `curve`: trazo curvo), hasta 30 piezas, ojos con brillo, mejillas rosadas, barrigas y manchas en tonos claros. Todos los rellenos (también los 40 dibujos propios) llevan textura de cera. Al estrenar el estilo se subió la versión de la caché (`fig:v2:` en KV, `ys:fig:v3` en el navegador): cada palabra se vuelve a dibujar una vez, en el estilo nuevo, la primera vez que se nombra.
 
 **Sembrar el estilo nuevo (`/semilla`).** Para no esperar a que cada palabra salga en un cuento, abre en el ordenador `https://TU-DOMINIO/semilla/?codigo=EL-CODIGO` (la página no está enlazada en la app) y pulsa **Empezar**: pide una a una ~200 palabras de cuento (`lib/seed-words.js`), enseña cada dibujo y un resumen al final. Se puede parar y seguir otro día (salta lo ya hecho). Si sale un aviso de límite (429), de código (401) o de servicio caído (503), se para: lo hecho queda guardado. Gasta unas 200 de las `DAILY_FIGURE_CAP` (300) figuras nuevas del día (unos 2/3) y comparte el límite de 20 peticiones por minuto con la app: mejor sembrar cuando nadie está contando un cuento. Si se para por el límite, la página dice si hay que esperar un minuto o volver mañana. Con Sonnet, calcula unos 2–4 céntimos por figura (a medir): sembrar todo puede costar 4–8 $, así que revisa el límite mensual de la consola antes (ver abajo).
+
+## Entiende el cuento (fase 1b)
+
+Al terminar cada frase (resultado final de la voz, o frase escrita) de 3 palabras o más, la app envía a `/api/understand` esa frase, la anterior y la lista de lo dibujado (sin nombres de dispositivo ni el cuento entero). La respuesta es una lista corta de operaciones que **solo añaden o enriquecen**, nunca borran:
+
+- **name**: "un perro que se llamaba Toby" → Toby es ese perro. Después, "Toby" funciona como "el perro" (para "sobre", "junto a", "caminamos hacia Toby"). Los personajes con nombre no desaparecen aunque haya muchos dibujos y, si están fuera de la vista, vuelven al nombrarlos.
+- **color**: colores que la tabla local no sabe ("de color aguacate").
+- **detail**: "un monstruo con tres ojos" → la figura se redibuja en su sitio con tres ojos. Es una variante con IA guardada aparte (`fig:v2:monstruo|ojos tres`, 90 días en KV); también vale para los dibujos propios ("un perro con sombrero"), que viajan como referencia para que se parezca al de siempre.
+- **add**: lo que la vía rápida no vio ("y había dinosaurios").
+
+Detalles: Claude **Haiku 5.5** (rápido y barato, `effort: low`), una frase en vuelo como mucho (las demás esperan en orden), 4 s de espera y silencio ante cualquier error. Límite propio de 40 frases por minuto (`UNDERSTAND_LIMITER`); no gasta el tope diario de figuras ni escribe en KV, y el Worker no guarda ni registra frases ni nombres. Sin clave usa Workers AI (`@cf/openai/gpt-oss-120b`); con `MOCK_AI=1`, unas reglas de prueba.
+
+**Personajes.** La ficha de cada personaje con nombre (figura, tinte, detalle, semilla y escala) se guarda **solo en este dispositivo** (`localStorage`, `ys:personajes:v1`). "Hoja nueva" borra la escena, no los personajes: al decir "Toby" en otro cuento vuelve el mismo Toby, idéntico. Para olvidarlos: **Palabras que sabe dibujar y trucos → Olvidar personajes**.
 
 ## Probar en local con el Worker (`npm run preview`)
 
@@ -83,7 +99,7 @@ Un solo Worker sirve la web estática (`/out`) y la API (`/api/*`). Toda la conf
 
 **Entorno de pruebas** (`preview`): tiene su propio KV y sus propios secretos. Crea el KV con `npx wrangler kv namespace create FIGURES --env preview`, pega el id en `env.preview`, repite el paso 3 con `--env preview` (con un código de familia distinto) y publica con `npx wrangler deploy --env preview`.
 
-**Límite de gasto** (solo con Claude): usa una clave de un workspace propio y pon en la consola de Anthropic (**Settings → Limits**) un límite de gasto mensual de **10 $**. Es el último cortafuegos: además, el Worker limita a 20 figuras por minuto por código y dirección IP, y a `DAILY_FIGURE_CAP` figuras nuevas al día en total. Cada palabra nueva se paga una sola vez (luego sale de la caché); un cuento típico cuesta céntimos.
+**Límite de gasto** (solo con Claude): usa una clave de un workspace propio y pon en la consola de Anthropic (**Settings → Limits**) un límite de gasto mensual de **10 $**. Es el último cortafuegos: además, el Worker limita a 20 figuras y 40 frases por minuto por código y dirección IP, y a `DAILY_FIGURE_CAP` figuras nuevas al día en total. Cada palabra nueva se paga una sola vez (luego sale de la caché); un cuento típico cuesta céntimos.
 
 ## Subir a GitHub por primera vez
 

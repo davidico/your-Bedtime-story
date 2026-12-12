@@ -256,7 +256,7 @@ Ambos prompts son **constantes byte a byte** (sin fechas ni IDs) y llevan `cache
 - El audio nunca pasa por nuestro Worker. Aviso honesto en la interfaz: el reconocimiento de voz lo hace el navegador y, en Chrome y Safari, el audio lo procesa el servicio de voz del fabricante (ya ocurre hoy).
 - A Anthropic se envía solo texto: la palabra a dibujar, y la frase actual más la anterior en la comprensión. Nunca el cuento entero ni identificadores de dispositivo.
 - Se guarda en KV únicamente: figuras por concepto, alias, negativos y contadores diarios. **No** se guardan frases, nombres propios, IP ni códigos. Los logs del Worker no incluyen el cuerpo de las peticiones de `understand`.
-- Los nombres de personajes viven solo en la memoria de la pestaña.
+- Los nombres de personajes viven solo en el dispositivo (ver §9, respuesta 1): memoria de la pestaña y `localStorage`.
 - Pendiente para "producto": revisar las condiciones de retención de datos de la API y la normativa de menores aplicable antes de abrirlo a terceros.
 
 ### 5.10 Modelos, latencia y coste (estimaciones a medir)
@@ -318,6 +318,8 @@ Hecho cuando: "un panda", "una vaca de color tomate", "un monstruo grande sobre 
 **Fase 1b — "Entiende el cuento"**
 `/api/understand`; `id` y registro de nombres; ops `name`/`color`/`detail`/`add`; variantes con detalle; traer personaje a la vista; siembra de ~200 palabras revisada por la dueña.
 Hecho cuando: "un perro que se llamaba Toby… Toby saltó sobre el coche" usa el mismo perro; "un monstruo con tres ojos" se redibuja con tres ojos; "había dinosaurios" dibuja dinosaurios.
+
+**Fase 1b hecha (12-12-2026).** `/api/understand` en el Worker (mismos controles que `/api/figure`, límite propio `UNDERSTAND_LIMITER` 40/min, sin KV ni registros, lista negra sobre la frase salvo "vino", que casi siempre es verbo) con `claude-haiku-5-5`, `effort: low`, 2000 tokens, prompt constante cacheado con 10 ejemplos; rechazo o `max_tokens` → `ops: []`; Workers AI de respaldo. `/api/figure` acepta `detail` (variantes `fig:v2:<concepto>|<detalle>`, 90 días, con la figura base —hecha a mano o generada— como `<referencia>`). En el navegador: cola de una frase en vuelo, 4 s, ops `name`/`color`/`detail`/`add` saneadas otra vez; token `name` en la vía rápida (tras artículo solo si no es una palabra que ya se dibuja: "la Lola" sí, "la luna" no); nombres fijados y traídos a la vista; fichas de personaje en `localStorage` (`ys:personajes:v1`), que sobreviven a "Hoja nueva" y se borran con "Olvidar personajes". Partes del cuerpo y ropa ("ojos", "sombrero") pasan a `STOP`: no se dibujan sueltas, las recoge la comprensión como `detail` (o `add`). La siembra de ~200 palabras ya estaba (página `/semilla`).
 
 **Fase 2 — "La ilustración bonita" (esbozo, no diseñar aún)**
 Botón al terminar el cuento. El navegador envía la lista de entidades (sustantivo, color, detalle, posición aproximada) y, opcionalmente, el PNG del lienzo como referencia de composición. El Worker pide a Claude (`claude-sonnet-5-5`) que redacte un prompt de ilustración infantil seguro y llama a un modelo de imágenes externo (proveedor por elegir). La imagen se devuelve para descargar o imprimir y no se guarda en servidor por defecto. Tope diario por familia estricto (es la operación cara). Requiere decidir proveedor, coste y filtro de seguridad de imágenes.

@@ -17,7 +17,9 @@
   // `wrangler dev` simula el KV en local, así que el marcador sirve para probar.
   "kv_namespaces": [{ "binding": "FIGURES", "id": "3c60fac640234820bdc346995b346096" }],
   "ratelimits": [
-    { "name": "FIGURE_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }
+    { "name": "FIGURE_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+    // Comprensión de frase (/api/understand): una llamada por frase, sin KV.
+    { "name": "UNDERSTAND_LIMITER", "namespace_id": "1003", "simple": { "limit": 40, "period": 60 } }
   ],
   // IA de dibujo por defecto: Workers AI (gratis, sin clave). Si existe el secreto ANTHROPIC_API_KEY, manda Claude.
   // AI_MODEL (var opcional) cambia el modelo de Workers AI (por defecto @cf/openai/gpt-oss-120b).
@@ -31,7 +33,8 @@
       "ai": { "binding": "AI" },
       "kv_namespaces": [{ "binding": "FIGURES", "id": "9a84529c85f7419a862e1a78cfb058fe" }],
       "ratelimits": [
-        { "name": "FIGURE_LIMITER", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
+        { "name": "FIGURE_LIMITER", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } },
+        { "name": "UNDERSTAND_LIMITER", "namespace_id": "1004", "simple": { "limit": 40, "period": 60 } }
       ],
       "vars": { "DAILY_FIGURE_CAP": "300", "ALLOWED_ORIGINS": "" }
     }

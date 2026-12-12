@@ -1,10 +1,15 @@
-// POST /api/figure (spec §5.2, §5.8, §5.9): controles en orden fijo, lista negra, caché en KV y tope diario.
-// Privacidad: nunca se registra el cuerpo (ni concepto ni palabra). En KV solo figuras, alias, negativos y el contador.
-import { sanitizeFigure, normalizeConcept, isValidConcept, figureKey, aliasKey } from '../lib/figure-format.js';
+// POST /api/figure y /api/understand (spec §5.2, §5.5, §5.8, §5.9): los mismos controles en orden fijo (método, origen,
+// tamaño, código, límite por minuto, validación); luego figura (lista negra, caché en KV, tope diario) o comprensión.
+// Privacidad: nunca se registra el cuerpo (ni concepto, ni frase, ni nombres). En KV solo figuras, variantes, alias,
+// negativos y el contador; /api/understand no toca KV.
+import { sanitizeFigure, normalizeConcept, isValidConcept, figureKey, aliasKey, isValidDetail, normalizeDetail, cleanDetail } from '../lib/figure-format.js';
 import { isBuiltinKey } from '../lib/figures.js';
-import { isBlocked } from './blocklist.js';
+import { validateUnderstandInput, sanitizeOps } from '../lib/understand-format.js';
+import { isBlocked, isBlockedSentence } from './blocklist.js';
+import { builtinReference, figureReference } from './reference.js';
 
-const MAX_BODY = 2048, NEG_TTL = 2592000, COUNT_TTL = 172800, DEFAULT_CAP = 300;
+const MAX_BODY = 2048, NEG_TTL = 2592000, VARIANT_TTL = 7776000, COUNT_TTL = 172800, DEFAULT_CAP = 300;
+const ROUTES = { '/api/figure': 'figure', '/api/understand': 'understand' };
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
 });
@@ -41,11 +46,13 @@ const putFig = (kv, f) => safePut(kv, figureKey(f.canonical), JSON.stringify(f),
 // Clave de FIG hecha a mano para un canónico del modelo ('Árbol', 'perros' → 'arbol', 'perro'), o null.
 const builtinOf = c => [plain(c), normalizeConcept(c)].find(isBuiltinKey) || null;
 
-/** Atiende /api/*. `deps.generate(word)` devuelve la salida cruda del modelo (o null).
- *  `ctx.waitUntil` (opcional) deja terminar generación y guardado aunque el navegador ya se haya ido (aborta a los 20 s). */
-export async function handleApi(request, env, { generate }, ctx) {
+/** Atiende /api/*. `deps.generate(word, opts?)` devuelve la salida cruda del modelo de figuras (o null);
+ *  `deps.understand(input)` la de la comprensión ({ops} o null). `ctx.waitUntil` (opcional) deja terminar generación y
+ *  guardado de una figura aunque el navegador ya se haya ido (aborta a los 20 s). */
+export async function handleApi(request, env, { generate, understand } = {}, ctx) {
   if (request.method !== 'POST') return json({ status: 'error' }, 405, { Allow: 'POST' });
-  if (new URL(request.url).pathname !== '/api/figure') return json({ status: 'error' }, 404);
+  const route = ROUTES[new URL(request.url).pathname];
+  if (!route) return json({ status: 'error' }, 404);
   // 2. Origen permitido (si hay lista).
   const origins = list(env.ALLOWED_ORIGINS); // vacía = sin comprobar
   if (origins?.length && !origins.includes(request.headers.get('Origin'))) return json({ status: 'error' }, 403);
@@ -53,32 +60,72 @@ export async function handleApi(request, env, { generate }, ctx) {
   if (Number(request.headers.get('Content-Length')) > MAX_BODY) return json({ status: 'error' }, 413);
   const text = await readBody(request);
   if (text === null) return json({ status: 'error' }, 413);
-  // 4. Código de familia.
+  // 4. Código de familia (también el público, si está en FAMILY_CODES).
   const code = request.headers.get('X-Family-Code') || '';
   if (!code || !(list(env.FAMILY_CODES) || []).includes(code)) return json({ status: 'error' }, 401);
-  // 5. Límite por minuto (código + IP). Sin binding solo se sigue con MOCK_AI=1 (desarrollo local); si no, 503.
-  if (!env.FIGURE_LIMITER) { if (env.MOCK_AI !== '1') return json({ status: 'error' }, 503, { 'Retry-After': '60' }); }
+  // 5. Límite por minuto (código + IP), uno por ruta. Sin binding solo se sigue con MOCK_AI=1 (desarrollo local); si no, 503.
+  const limiter = route === 'figure' ? env.FIGURE_LIMITER : env.UNDERSTAND_LIMITER;
+  if (!limiter) { if (env.MOCK_AI !== '1') return json({ status: 'error' }, 503, { 'Retry-After': '60' }); }
   else {
     const ip = request.headers.get('CF-Connecting-IP') || '';
-    const { success } = await env.FIGURE_LIMITER.limit({ key: `${code}:${ip}` });
+    const { success } = await limiter.limit({ key: `${code}:${ip}` });
     if (!success) return json({ status: 'error' }, 429, { 'Retry-After': '60' });
   }
-  // 6. Validación: JSON con concepto válido. La palabra original solo se acepta si se normaliza al mismo concepto
-  // (si no, una familia podría escribir alias o negativos bajo conceptos ajenos); si no, se usa el concepto.
+  // 6. Validación: JSON.
   let body;
   try { body = JSON.parse(text); } catch { return json({ status: 'error' }, 400); }
+  if (route === 'understand') return understandRoute(body, understand);
+  return figureRoute(body, env, generate, ctx);
+}
+
+// Comprensión: entrada validada, lista negra sobre la frase, modelo, ops saneadas. Sin KV y sin registrar nada.
+async function understandRoute(body, understand) {
+  const input = validateUnderstandInput(body);
+  if (!input) return json({ status: 'error' }, 400);
+  if (isBlockedSentence(input.sentence)) return json({ ops: [] });
+  let raw = null;
+  try { raw = typeof understand === 'function' ? await understand(input) : null; } catch { raw = null; }
+  if (!raw) return json({ status: 'error' }, 502);
+  // las ops que traen palabras de la lista negra (sustantivo, detalle o nombre) se caen
+  const ops = sanitizeOps(raw, input.entities).filter(o => !isBlocked(`${o.noun} ${o.detail} ${o.name}`));
+  return json({ ops });
+}
+
+async function figureRoute(body, env, generate, ctx) {
+  // Concepto válido. La palabra original solo se acepta si se normaliza al mismo concepto
+  // (si no, una familia podría escribir alias o negativos bajo conceptos ajenos); si no, se usa el concepto.
   if (!body || typeof body !== 'object' || !isValidConcept(body.concept)) return json({ status: 'error' }, 400);
   const concept = normalizeConcept(body.concept);
   const w = typeof body.word === 'string' ? plain(body.word) : '';
   const word = isValidConcept(w) && normalizeConcept(w) === concept ? w : concept;
+  // Detalle opcional (variante, fase 1b): ≤80 caracteres de letras, cifras, espacios y comas.
+  let det = '', detail = '';
+  if (body.detail !== undefined && body.detail !== '') {
+    if (!isValidDetail(body.detail)) return json({ status: 'error' }, 400);
+    det = normalizeDetail(body.detail); detail = cleanDetail(body.detail);
+  }
   const kv = env.FIGURES;
   // 7. Lista negra: blocked sin llamar al modelo y sin escribir en KV (mirarla es gratis; así no se gasta cuota de escrituras).
-  if (isBlocked(concept)) return json({ status: 'blocked', key: concept });
+  if (isBlocked(concept) || (det && isBlocked(det))) return json(det ? { status: 'blocked', key: concept, variant: det } : { status: 'blocked', key: concept });
+  if (det) return variantRoute(kv, env, concept, word, det, detail, generate, ctx);
   // 8. Caché: alias → figura.
   const canon = (await kv.get(aliasKey(concept)).catch(() => null)) || concept;
   const cached = await readFig(kv, figureKey(canon));
   if (cached) return reply(cached);
   // 9. Tope diario global de generaciones.
+  const full = await reserve(kv, env); if (full) return full;
+  // 10–12. Generar, sanear y guardar; bajo waitUntil, para que una figura lenta ya pagada quede en caché.
+  const work = generateAndStore(kv, concept, word, generate);
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work.catch(() => {}));
+  const fig = await work;
+  if (!fig) return json({ status: 'error' }, 502);
+  // 13. Respuesta.
+  return reply(fig);
+}
+
+// Reserva un hueco del tope diario ANTES de generar: si KV no deja escribir, no se genera (el tope nunca falla abierto).
+// Contador aproximado: leer y escribir no es atómico (spec §5.9); dos peticiones a la vez pueden contar una. null = adelante.
+async function reserve(kv, env) {
   const now = new Date(), countKey = `count:fig:${now.toISOString().slice(0, 10)}`;
   const cap = Number(env.DAILY_FIGURE_CAP) > 0 ? Number(env.DAILY_FIGURE_CAP) : DEFAULT_CAP;
   let count;
@@ -87,17 +134,36 @@ export async function handleApi(request, env, { generate }, ctx) {
     const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
     return json({ status: 'error' }, 429, { 'Retry-After': String(Math.max(1, Math.ceil((midnight - now) / 1000))) });
   }
-  // Se reserva el hueco ANTES de generar: si KV no deja escribir, no se genera (el tope nunca falla abierto).
-  // Contador aproximado: leer y escribir no es atómico (spec §5.9); dos peticiones a la vez pueden contar una.
   try { await kv.put(countKey, String(count + 1), { expirationTtl: COUNT_TTL }); }
   catch { return json({ status: 'error' }, 503, { 'Retry-After': '60' }); }
-  // 10–12. Generar, sanear y guardar; bajo waitUntil, para que una figura lenta ya pagada quede en caché.
-  const work = generateAndStore(kv, concept, word, generate);
+  return null;
+}
+
+// Variante con detalle (§5.5, §5.8, decisión 25): clave fig:v2:<concepto>|<detalle normalizado>, 90 días. La figura base
+// (hecha a mano o ya generada) viaja como referencia. Nunca es builtin: con detalle siempre se dibuja una variante.
+const replyVariant = (f, concept, det) => json(f.status === 'ok' ? { status: 'ok', key: concept, variant: det, figure: f } : { status: f.status, key: concept, variant: det });
+async function variantRoute(kv, env, concept, word, det, detail, generate, ctx) {
+  const key = figureKey(`${concept}|${det}`);
+  const cached = await readFig(kv, key);
+  if (cached) return replyVariant(cached, concept, det);
+  const full = await reserve(kv, env); if (full) return full;
+  const own = builtinOf(concept);
+  let reference = own ? builtinReference(own) : '';
+  if (!own) {
+    const canon = (await kv.get(aliasKey(concept)).catch(() => null)) || concept;
+    reference = figureReference(await readFig(kv, figureKey(canon)));
+  }
+  const work = (async () => {
+    let fig = null;
+    try { fig = sanitizeFigure(await generate(word, { detail, reference })); } catch { fig = null; }
+    if (!fig || fig.status === 'builtin') return null; // con detalle, builtin no sirve: no se cachea
+    fig = { ...fig, canonical: concept };
+    await safePut(kv, key, JSON.stringify(fig), { expirationTtl: fig.status === 'ok' ? VARIANT_TTL : NEG_TTL });
+    return fig;
+  })();
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work.catch(() => {}));
   const fig = await work;
-  if (!fig) return json({ status: 'error' }, 502);
-  // 13. Respuesta.
-  return reply(fig);
+  return fig ? replyVariant(fig, concept, det) : json({ status: 'error' }, 502);
 }
 
 async function generateAndStore(kv, concept, word, generate) {
