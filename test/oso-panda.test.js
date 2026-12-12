@@ -89,13 +89,20 @@ describe('frase de la dueña, por voz (parciales)', () => {
       expect(w.keys('oso')).toHaveLength(3); expect(w.keys('oso').some(i => i.tint)).toBe(false);
     });
   }
-  test('los parciales no duplican: un aviso compound por posición y concepto, ninguno a medio decir', async () => {
-    const w = world({ 'oso panda': 'ok' });
-    w.feed(0, 'un oso pan', false); w.feed(0, 'un oso panda', false);
-    expect(w.concepts()).toEqual([]); // "panda" al final de un parcial: espera
-    w.feed(0, 'un oso panda', true); w.feed(0, 'un oso panda', true); await settle();
+  test('los parciales no piden compound: solo el resultado final, una vez', async () => {
+    const w = world({ 'oso panda': 'ok', 'oso pan': 'not_drawable' });
+    w.feed(0, 'un oso pan está', false); w.feed(0, 'un oso panda está', false); await settle();
+    expect(w.concepts()).toEqual([]); expect(w.keys('oso')).toHaveLength(1); // el oso ya está
+    w.feed(0, 'un oso panda está', true); w.feed(0, 'un oso panda está', true); await settle();
     expect(w.concepts()).toEqual(['oso panda']); expect(w.keys('g:oso panda')).toHaveLength(1);
     expect(w.sent.filter(e => e.kind !== 'none').map(e => e.key)).toEqual(['oso']);
+  });
+  test('"una estrella de mar" por voz: estrella y mar ya en el parcial, el nombre entero con el final', async () => {
+    const w = world({ 'estrella de mar': 'ok' });
+    w.feed(0, 'una estrella de mar', false); await settle();
+    expect(w.concepts()).toEqual([]); expect(w.keys('estrella')).toHaveLength(1);
+    w.feed(0, 'una estrella de mar', true); await settle();
+    expect(w.concepts()).toEqual(['estrella de mar']); expect(w.keys('g:estrella de mar')).toHaveLength(1);
   });
 });
 
@@ -123,6 +130,15 @@ describe('L1: los negativos caducan a las 24 h', () => {
     w.say(OWNER); await settle();
     expect(w.concepts()).toContain('dinosaurio'); expect(w.keys('g:dinosaurio')[0].tint).toBe('blue');
     expect(JSON.parse(w.storage.data['ys:fig:v2']).dinosaurio.status).toBe('ok');
+  });
+  test('v1 → v2: los positivos de la L1 vieja se conservan (sin red)', async () => {
+    const old = JSON.stringify({ tigre: { status: 'ok', key: 'tigre', figure: fig('tigre', 'orange') }, can: { status: 'builtin', key: 'perro' },
+      humo: { status: 'not_drawable', key: 'humo' } });
+    const w = world({}, { store: { 'ys:fig:v1': old } });
+    expect(w.storage.data['ys:fig:v1']).toBeUndefined();
+    expect(Object.keys(JSON.parse(w.storage.data['ys:fig:v2'])).sort()).toEqual(['can', 'tigre']);
+    w.say('un tigre y un can'); await settle();
+    expect(w.keys('g:tigre')).toHaveLength(1); expect(w.keys('perro')).toHaveLength(1); expect(w.asked).toHaveLength(0);
   });
   test('negativo sin fecha en v2 cuenta como caducado', async () => {
     const w = world({ dinosaurio: 'ok' }, { store: { 'ys:fig:v2': JSON.stringify({ dinosaurio: { status: 'blocked', key: 'dinosaurio' } }) } });
@@ -171,6 +187,21 @@ describe('nombres de dos palabras', () => {
       expect(w.concepts().filter(c => c.includes(' '))).toEqual([]);
     });
   }
+  for (const text of ['el perro corre', 'un gato duerme', 'un oso come', 'un gato gordo', 'un perro de Maria', 'una casa de campo']) {
+    test(`"${text}": cero peticiones (verbo, adjetivo o "de" no conocido)`, async () => {
+      const w = world({}); w.say(text); await settle(); expect(w.asked).toHaveLength(0);
+    });
+  }
+  for (const [text, concept] of [['un oso panda', 'oso panda'], ['un oso polar', 'oso polar'], ['una estrella de mar', 'estrella de mar'], ['un pez payaso', 'pez payaso']]) {
+    test(`"${text}": una petición`, async () => {
+      const w = world({}); w.say(text); await settle(); expect(w.concepts()).toEqual([concept]);
+    });
+  }
+  test('cola no conocida ya en L1 ("gato gordo"): se usa sin red', async () => {
+    const store = { 'ys:fig:v2': JSON.stringify({ 'gato gordo': { status: 'ok', key: 'gato gordo', figure: fig('gato gordo', 'orange') } }) };
+    const w = world({}, { store }); w.say('un gato gordo'); await settle();
+    expect(w.keys('g:gato gordo')).toHaveLength(1); expect(w.asked).toHaveLength(0);
+  });
   test('"un oso grande/azul" igual que antes', async () => {
     const w = world({}); w.say('un oso grande'); w.say('un oso azul'); await settle();
     const [a, b] = w.keys('oso'); expect(a.s).toBeGreaterThan(b.s); expect(b.tint).toBe('blue'); expect(w.asked).toHaveLength(0);
