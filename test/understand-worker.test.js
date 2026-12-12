@@ -99,7 +99,7 @@ test('understand: ops saneadas (máx. 6, destinos existentes, campos válidos); 
   ] });
   const out = await (await handleApi(req({ sentence: 'había dinosaurios en el parque', entities: [E('e1', 'casa')] }), env, { understand: many })).json();
   expect(out.ops).toHaveLength(6);
-  expect(out.ops[0]).toEqual({ op: 'add', target: '', noun: 'dinosaurio', name: '', color: 'none', detail: '', count: 4, rel: 'none', relTo: '' });
+  expect(out.ops[0]).toEqual({ op: 'add', target: '', noun: 'dinosaurio', name: '', color: 'none', detail: '', count: 4, rel: 'none', relTo: '', action: 'none' });
   expect(out.ops[1]).toMatchObject({ rel: 'sobre', relTo: 'e1' });
   for (const impl of [async () => null, async () => { throw new Error('red'); }, undefined]) {
     expect((await handleApi(req({ sentence: 'un gato muy contento' }), env, { understand: impl })).status).toBe(502);

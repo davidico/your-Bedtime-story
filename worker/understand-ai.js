@@ -54,7 +54,7 @@ export function createWorkersAIUnderstander({ ai, model = '@cf/openai/gpt-oss-12
 // Simulado (MOCK_AI=1 y pruebas): reglas mínimas con expresiones regulares, sin red.
 const plain = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const op = o => ({ op: o.op, target: o.target || '', noun: o.noun || '', name: o.name || '', color: o.color || 'none', detail: o.detail || '',
-  count: o.count || 1, rel: 'none', relTo: '' });
+  count: o.count || 1, rel: 'none', relTo: '', action: o.action || 'none' });
 const MOCK_COLORS = { aguacate: 'green', mostaza: 'yellow', lavanda: 'lpurple' };
 export async function mockUnderstand({ sentence, entities = [] }) {
   const s = plain(sentence), ops = [];
@@ -73,5 +73,9 @@ export async function mockUnderstand({ sentence, entities = [] }) {
     const noun = normalizeConcept(add);
     if (!entities.some(e => e.new && e.noun === noun)) ops.push(op({ op: 'add', noun, count: noun !== add ? 2 : 1 }));
   }
+  // v1.6: "se puso a saltar" / "echó a correr" / "se puso a bailar"
+  const act = s.match(/\b(?:se puso a|echo a|empezo a) (saltar|correr|volar|caminar|bailar|nadar|llorar|dormir)\b/)?.[1];
+  const ACT = { saltar: 'jump', correr: 'run', volar: 'fly', caminar: 'walk', bailar: 'dance', nadar: 'swim', llorar: 'cry', dormir: 'sleep' };
+  if (act && target) ops.push(op({ op: 'action', target, action: ACT[act] }));
   return { ops };
 }

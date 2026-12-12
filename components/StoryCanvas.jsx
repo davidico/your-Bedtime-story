@@ -50,7 +50,8 @@ export default function StoryCanvas() {
 
   const onEvents = useCallback(evs => directorRef.current.onEvents(evs), []);
   // la vía rápida reconoce los nombres ya registrados ("Toby") como referencia a su personaje
-  const tokenize = useCallback(text => tokens(text, { names: directorRef.current.names() }), []);
+  // v1.6 (con comprensión): "se llamaba Toby. Toby saltó" dicho de una vez ya sabe quién es Toby; sin código, como siempre
+  const tokenize = useCallback(text => tokens(text, { names: directorRef.current.names(), soon: aiRef.current.enabled() }), []);
   const onFinal = useCallback(text => directorRef.current.sentence(text), []);
   const onCaption = useCallback((finalText, live) => {
     if (finalText) setWords(w => w.concat(tokens(finalText)).slice(-14));
@@ -92,10 +93,15 @@ export default function StoryCanvas() {
       window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     }
     setCodeStatus(ai.codeStatus()); setOwnCode(ai.hasOwnCode());
-    let raf; const loop = now => { sceneRef.current.frame(ctx, now); raf = requestAnimationFrame(loop); };
+    // v1.6: con "reducir movimiento" no hay vida en reposo; con la pestaña oculta no se dibuja (ni se anima)
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const onMotion = () => { sceneRef.current.reduced = !!mq?.matches; }; onMotion(); mq?.addEventListener?.('change', onMotion);
+    let raf = 0; const loop = now => { sceneRef.current.frame(ctx, now); raf = requestAnimationFrame(loop); };
+    const onVis = () => { cancelAnimationFrame(raf); raf = document.hidden ? 0 : requestAnimationFrame(loop); };
+    document.addEventListener('visibilitychange', onVis);
     raf = requestAnimationFrame(loop);
     tell(sceneRef.current.viewW < W ? OPENING_MOBILE : OPENING, false);
-    return () => { cancelAnimationFrame(raf); unsubscribe(); };
+    return () => { cancelAnimationFrame(raf); unsubscribe(); document.removeEventListener('visibilitychange', onVis); mq?.removeEventListener?.('change', onMotion); };
   }, [tell, fit]);
 
   // "Hoja nueva": borra la escena pero no los personajes guardados (vuelven si se les nombra)
@@ -144,6 +150,7 @@ export default function StoryCanvas() {
         <p>“Noche” oscurece la hoja y “día” la aclara. Los plurales dibujan varios. “Bosque” planta árboles y “jardín” flores. Un pez o un barco traen el mar.</p>
         <p>Colocar: “un gato <b>sobre</b> la casa”, “una niña <b>junto a</b> un perro”, “un oso <b>dentro de</b> la casa”. Tamaño: “un dragón <b>grande</b>”, “una casita <b>pequeña</b>”.</p>
         <p>Cámara: “miro a la <b>izquierda</b>”, “<b>caminamos hacia</b> el castillo”, “<b>volvemos</b>”.</p>
+        <p>Acciones: los personajes se mueven si dices lo que hacen: “el perro <b>saltó</b>”, “el conejo <b>corrió</b> hacia la casa”, “un pájaro <b>voló</b>”, “la princesa <b>bailaba</b>”, “Toby <b>se durmió</b>” (también caminar, nadar, girar, esconderse, reír y llorar).</p>
         <p>{codeStatus === 'ok' ? 'También' : 'Con código,'} entiende el cuento: “un perro que <b>se llamaba Toby</b>” y luego “<b>Toby</b> saltó sobre el coche” es el mismo perro; “un monstruo <b>con tres ojos</b>” se redibuja con tres ojos; “había dinosaurios” dibuja dinosaurios. Los personajes con nombre se recuerdan en este dispositivo, también en otros cuentos.</p>
         <p><button type="button" onClick={forget}>Olvidar personajes</button> {forgotten && 'Listo: ya no recuerda a ningún personaje.'}</p>
         <form onSubmit={onType}><input id="frase" name="frase" placeholder="Sin micrófono: escribe una frase" autoComplete="off" /><button type="submit">Dibujar</button></form>
