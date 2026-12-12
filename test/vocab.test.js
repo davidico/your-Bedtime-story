@@ -71,3 +71,10 @@ test('plural solo si el singular cambia', () => {
   expect(tokens('dos ratones')[1]).toMatchObject({ kind: 'unk', plural: true });
   expect(tokens('unas naranjas')[1]).toMatchObject({ kind: 'unk', plural: true });
 });
+test('compuestos: known solo con colas de TAILS / DE_TAILS', () => {
+  const comp = t => tokens(t).find(x => x.compound)?.compound;
+  expect(comp('un oso panda')).toMatchObject({ concept: 'oso panda', known: true });
+  expect(comp('una estrella de mar')).toMatchObject({ concept: 'estrella de mar', known: true });
+  for (const t of ['un gato tambien', 'un gato también', 'un perro jugaba', 'un oso marron', 'una casa de campo']) expect(comp(t)?.known ?? false).toBe(false);
+  expect(comp('un oso feliz')).toBeUndefined(); // adjetivo de cuento: ni siquiera candidato
+});

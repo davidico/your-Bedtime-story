@@ -42,7 +42,7 @@ const putFig = (kv, f) => safePut(kv, figureKey(f.canonical), JSON.stringify(f),
 const builtinOf = c => [plain(c), normalizeConcept(c)].find(isBuiltinKey) || null;
 
 /** Atiende /api/*. `deps.generate(word)` devuelve la salida cruda del modelo (o null).
- *  `ctx.waitUntil` (opcional) deja terminar generación y guardado aunque el navegador ya se haya ido (aborta a los 8 s). */
+ *  `ctx.waitUntil` (opcional) deja terminar generación y guardado aunque el navegador ya se haya ido (aborta a los 20 s). */
 export async function handleApi(request, env, { generate }, ctx) {
   if (request.method !== 'POST') return json({ status: 'error' }, 405, { Allow: 'POST' });
   if (new URL(request.url).pathname !== '/api/figure') return json({ status: 'error' }, 404);

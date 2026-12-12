@@ -1,6 +1,6 @@
 // Hoja de contacto de figuras: genera una figura por concepto, mide la latencia y escribe una página HTML
 // autocontenida con cada figura en SVG, para revisar el estilo y medir p50/p95.
-// Uso: npm run contact-sheet -- [--model claude-haiku-5-5] [--out contact-sheet.html]
+// Uso: npm run contact-sheet -- [--model claude-sonnet-5-5] [--out contact-sheet.html]
 // Con ANTHROPIC_API_KEY llama a Claude en serie (la primera llamada escribe la caché y las demás la leen);
 // sin ella usa la simulación y lo dice en la cabecera.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { sanitizeFigure, expandFigure, normalizeConcept } from '../lib/figure-fo
 import { FIG, P, isBuiltinKey } from '../lib/figures.js';
 
 function parseArgs(argv) {
-  const opts = { model: 'claude-haiku-5-5', out: 'contact-sheet.html' };
+  const opts = { model: 'claude-sonnet-5-5', out: 'contact-sheet.html' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], eq = a.indexOf('=');
     const [name, inline] = eq > 0 ? [a.slice(0, eq), a.slice(eq + 1)] : [a, undefined];
@@ -56,7 +56,7 @@ async function main() {
   let generate;
   if (apiKey) {
     const { default: Anthropic } = await import('@anthropic-ai/sdk');
-    const client = new Anthropic({ apiKey, timeout: 10_000, maxRetries: 0 });
+    const client = new Anthropic({ apiKey, timeout: 25_000, maxRetries: 0 });
     generate = createFigureGenerator({ client, model: opts.model, onUsage: u => {
       usage.calls++;
       for (const k of ['cache_read_input_tokens', 'cache_creation_input_tokens', 'input_tokens', 'output_tokens']) usage[k] += u?.[k] || 0;

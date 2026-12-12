@@ -159,3 +159,27 @@ test('drawItem: el garabato de espera no se pinta antes de 250 ms y sí después
   s.drawItem(ctx, it, it.born + 200, '#000'); expect(strokes).toBe(0);
   s.drawItem(ctx, it, it.born + 400, '#000'); expect(strokes).toBeGreaterThan(0);
 });
+
+// --- estilo v2: textura de cera y tinte ---
+test('el tinte no toca los puntos sin contorno (ojos, brillos, mejillas)', async () => {
+  const { tintPrims } = await import('@/lib/figures');
+  const prims = [S(circ(50, 50, 20), P.white), { pts: circ(45, 45, 1, 8), fill: P.white, closed: true, nostroke: true }];
+  const out = tintPrims(prims, 'white', 'red');
+  expect(out[0].fill).toBe(P.red); expect(out[1].fill).toBe(P.white);
+});
+test('textura de cera: un recorte por dibujo con su caja; sin canvas (Node) se omite sin fallar', () => {
+  const s = new Scene(); let t = 1000; vi.spyOn(performance, 'now').mockImplementation(() => t);
+  s.handle({ kind: 'noun', key: 'casa' }); const it = s.last;
+  expect(it.prims.box).toHaveLength(4); expect(it.prims.box[2]).toBeGreaterThan(it.prims.box[0]);
+  const calls = []; const noop = () => {};
+  const base = { beginPath: noop, moveTo: noop, lineTo: noop, closePath: noop, fill: noop, stroke: noop, save: noop, restore: noop, translate: noop };
+  s.drawItem({ ...base }, it, it.born + 5000, '#000'); // sin createPattern: solo relleno y trazo
+  const tile = { getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: noop }) };
+  vi.stubGlobal('document', { createElement: () => tile });
+  const ctx = { ...base, createPattern: () => ({}), clip: () => calls.push('clip'), fillRect: () => calls.push('rect') };
+  s.drawItem(ctx, it, it.born + 5000, '#000');
+  expect(calls).toEqual(['clip', 'rect']); // de día: solo el grano claro
+  s.nightMix = 0.5; calls.length = 0; s.drawItem(ctx, it, it.born + 5000, '#000');
+  expect(calls).toEqual(['clip', 'rect', 'rect']); // en la transición: claro y oscuro
+  vi.unstubAllGlobals();
+});

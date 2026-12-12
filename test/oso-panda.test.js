@@ -111,7 +111,7 @@ describe('L1: los negativos caducan a las 24 h', () => {
     let t = 1e12; const answers = { dinosaurio: 'not_drawable' };
     const w = world(answers, { now: () => t });
     expect(await w.ai.figure('dinosaurio')).toEqual({ status: 'not_drawable' });
-    expect(JSON.parse(w.storage.data['ys:fig:v2']).dinosaurio.at).toBe(t);
+    expect(JSON.parse(w.storage.data['ys:fig:v3']).dinosaurio.at).toBe(t);
     t += 23 * 3600e3; expect(w.ai.cached('dinosaurio')).toEqual({ status: 'not_drawable' }); expect(w.asked).toHaveLength(1);
     answers.dinosaurio = 'ok'; t += 3600e3;
     expect(w.ai.cached('dinosaurio')).toBeNull();
@@ -123,30 +123,31 @@ describe('L1: los negativos caducan a las 24 h', () => {
     await w.ai.figure('dinosaurio'); t = 365 * 24 * 3600e3;
     expect(w.ai.cached('dinosaurio')).toEqual({ status: 'ok', key: 'g:dinosaurio' }); expect(w.asked).toHaveLength(1);
   });
-  test('v1 → v2: la L1 vieja (negativos sin fecha) se borra al cargar y el dinosaurio se pide', async () => {
+  test('v1/v2 → v3: la L1 vieja se borra al cargar; el dinosaurio (negativo viejo) se pide', async () => {
     const old = JSON.stringify({ dinosaurio: { status: 'not_drawable', key: 'dinosaurio' } });
-    const w = world({ dinosaurio: 'ok' }, { store: { 'ys:fig:v1': old } });
-    expect(w.storage.data['ys:fig:v1']).toBeUndefined();
+    const w = world({ dinosaurio: 'ok' }, { store: { 'ys:fig:v1': old, 'ys:fig:v2': old } });
+    expect(w.storage.data['ys:fig:v1']).toBeUndefined(); expect(w.storage.data['ys:fig:v2']).toBeUndefined();
     w.say(OWNER); await settle();
     expect(w.concepts()).toContain('dinosaurio'); expect(w.keys('g:dinosaurio')[0].tint).toBe('blue');
-    expect(JSON.parse(w.storage.data['ys:fig:v2']).dinosaurio.status).toBe('ok');
+    expect(JSON.parse(w.storage.data['ys:fig:v3']).dinosaurio.status).toBe('ok');
   });
-  test('v1 → v2: los positivos de la L1 vieja se conservan (sin red)', async () => {
+  test('v2 → v3: las figuras del estilo viejo no pasan (se vuelven a pedir); los builtin sí', async () => {
     const old = JSON.stringify({ tigre: { status: 'ok', key: 'tigre', figure: fig('tigre', 'orange') }, can: { status: 'builtin', key: 'perro' },
-      humo: { status: 'not_drawable', key: 'humo' } });
-    const w = world({}, { store: { 'ys:fig:v1': old } });
-    expect(w.storage.data['ys:fig:v1']).toBeUndefined();
-    expect(Object.keys(JSON.parse(w.storage.data['ys:fig:v2'])).sort()).toEqual(['can', 'tigre']);
+      humo: { status: 'not_drawable', key: 'humo', at: Date.now() } });
+    const w = world({ tigre: 'ok' }, { store: { 'ys:fig:v2': old } });
+    expect(w.storage.data['ys:fig:v2']).toBeUndefined();
+    expect(Object.keys(JSON.parse(w.storage.data['ys:fig:v3']))).toEqual(['can']);
+    OK.tigre = fig('tigre', 'orange');
     w.say('un tigre y un can'); await settle();
-    expect(w.keys('g:tigre')).toHaveLength(1); expect(w.keys('perro')).toHaveLength(1); expect(w.asked).toHaveLength(0);
+    expect(w.concepts()).toEqual(['tigre']); expect(w.keys('g:tigre')).toHaveLength(1); expect(w.keys('perro')).toHaveLength(1);
   });
-  test('negativo sin fecha en v2 cuenta como caducado', async () => {
-    const w = world({ dinosaurio: 'ok' }, { store: { 'ys:fig:v2': JSON.stringify({ dinosaurio: { status: 'blocked', key: 'dinosaurio' } }) } });
+  test('negativo sin fecha en v3 cuenta como caducado', async () => {
+    const w = world({ dinosaurio: 'ok' }, { store: { 'ys:fig:v3': JSON.stringify({ dinosaurio: { status: 'blocked', key: 'dinosaurio' } }) } });
     expect(w.ai.cached('dinosaurio')).toBeNull();
     w.say('un dinosaurio'); await settle(); expect(w.keys('g:dinosaurio')).toHaveLength(1);
   });
   test('negativo reciente: no se pide y el color de detrás muere con él (como antes)', async () => {
-    const w = world({}, { store: { 'ys:fig:v2': JSON.stringify({ dinosaurio: { status: 'not_drawable', key: 'dinosaurio', at: Date.now() } }) } });
+    const w = world({}, { store: { 'ys:fig:v3': JSON.stringify({ dinosaurio: { status: 'not_drawable', key: 'dinosaurio', at: Date.now() } }) } });
     w.say(OWNER); await settle();
     expect(w.concepts()).not.toContain('dinosaurio'); expect(w.live().some(i => i.tint)).toBe(false);
   });
@@ -187,7 +188,8 @@ describe('nombres de dos palabras', () => {
       expect(w.concepts().filter(c => c.includes(' '))).toEqual([]);
     });
   }
-  for (const text of ['el perro corre', 'un gato duerme', 'un oso come', 'un gato gordo', 'un perro de Maria', 'una casa de campo']) {
+  for (const text of ['el perro corre', 'un gato duerme', 'un oso come', 'un gato gordo', 'un perro de Maria', 'una casa de campo',
+    'un oso feliz', 'un gato tambien', 'un gato también', 'un perro jugaba', 'un oso marron', 'un gato blanquito', 'un pez nadando']) {
     test(`"${text}": cero peticiones (verbo, adjetivo o "de" no conocido)`, async () => {
       const w = world({}); w.say(text); await settle(); expect(w.asked).toHaveLength(0);
     });
@@ -197,8 +199,13 @@ describe('nombres de dos palabras', () => {
       const w = world({}); w.say(text); await settle(); expect(w.concepts()).toEqual([concept]);
     });
   }
+  test('cola no conocida ("un gato también"): solo se usa si el concepto entero ya está en L1', async () => {
+    const store = { 'ys:fig:v3': JSON.stringify({ 'gato tambien': { status: 'ok', key: 'gato tambien', figure: fig('gato tambien', 'orange') } }) };
+    const w = world({}, { store }); w.say('un gato también'); await settle();
+    expect(w.keys('g:gato tambien')).toHaveLength(1); expect(w.asked).toHaveLength(0);
+  });
   test('cola no conocida ya en L1 ("gato gordo"): se usa sin red', async () => {
-    const store = { 'ys:fig:v2': JSON.stringify({ 'gato gordo': { status: 'ok', key: 'gato gordo', figure: fig('gato gordo', 'orange') } }) };
+    const store = { 'ys:fig:v3': JSON.stringify({ 'gato gordo': { status: 'ok', key: 'gato gordo', figure: fig('gato gordo', 'orange') } }) };
     const w = world({}, { store }); w.say('un gato gordo'); await settle();
     expect(w.keys('g:gato gordo')).toHaveLength(1); expect(w.asked).toHaveLength(0);
   });

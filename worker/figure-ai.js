@@ -1,21 +1,25 @@
-// Generadores de figura para el Worker: Claude (Haiku con salida estructurada), Workers AI (gratis) y el simulado (MOCK_AI=1).
+// Generadores de figura para el Worker: Claude (Sonnet con salida estructurada), Workers AI (gratis) y el simulado (MOCK_AI=1).
 // Todos devuelven la salida cruda del modelo (o null); el Worker la sanea con sanitizeFigure.
 import { normalizeConcept, FIGURE_SCHEMA } from '../lib/figure-format.js';
 import { FIGURE_SYSTEM_PROMPT } from './prompts/figure.js';
 
+export const CLAUDE_MODEL = 'claude-sonnet-5-5';
+
 /**
- * Generador con Claude. `client` es un cliente de @anthropic-ai/sdk (o uno falso en pruebas).
- * Devuelve (word) => Promise<raw|null>: rechazo → blocked; max_tokens, JSON roto o error del SDK → null.
+ * Generador con Claude (Sonnet 5.5 por defecto; la variable CLAUDE_MODEL lo cambia). `client` es un cliente de
+ * @anthropic-ai/sdk (o uno falso en pruebas). Sin `thinking` (en este modelo no se puede apagar: se controla con
+ * effort), sin prefill ni temperature. Devuelve (word) => Promise<raw|null>: rechazo → blocked (es nuestra regla de
+ * seguridad infantil: sin modelo de reserva); max_tokens, JSON roto o error del SDK → null.
  * `onUsage(usage)` recibe response.usage para medir coste y aciertos de caché.
  */
-export function createFigureGenerator({ client, model = 'claude-haiku-5-5', onUsage } = {}) {
+export function createFigureGenerator({ client, model = CLAUDE_MODEL, onUsage } = {}) {
   return async function generate(word) {
     let res;
     try {
       res = await client.messages.create({
-        model, max_tokens: 4000,
+        model, max_tokens: 8000,
         system: [{ type: 'text', text: FIGURE_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-        output_config: { effort: 'low', format: { type: 'json_schema', schema: FIGURE_SCHEMA } },
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: FIGURE_SCHEMA } },
         messages: [{ role: 'user', content: `<concepto>${word}</concepto>` }],
       });
     } catch { return null; }
@@ -39,7 +43,7 @@ export function createWorkersAIGenerator({ ai, model = '@cf/openai/gpt-oss-120b'
       const res = await ai.run(model, {
         messages: [{ role: 'system', content: FIGURE_SYSTEM_PROMPT }, { role: 'user', content: `<concepto>${word}</concepto>` }],
         response_format: { type: 'json_schema', json_schema: FIGURE_SCHEMA },
-        max_tokens: 3000,
+        max_tokens: 6000, // el estilo v2 lleva más primitivas
       });
       return parseAIResult(res);
     } catch { return null; }

@@ -56,8 +56,8 @@ test('genera una vez y luego sirve de KV', async () => {
   const r1 = await (await handleApi(req({ concept: 'Pandas' }), env, deps)).json();
   expect(r1).toMatchObject({ status: 'ok', key: 'panda' }); expect(deps.generated()).toBe(1);
   expect(r1.figure).toEqual(sanitizeFigure(r1.figure)); expect(r1.figure.prims.length).toBeGreaterThanOrEqual(2);
-  expect(env.FIGURES.map.has('fig:v1:panda')).toBe(true);
-  expect(env.FIGURES.opts.get('fig:v1:panda')?.expirationTtl).toBeUndefined(); // positivos sin caducidad
+  expect(env.FIGURES.map.has('fig:v2:panda')).toBe(true);
+  expect(env.FIGURES.opts.get('fig:v2:panda')?.expirationTtl).toBeUndefined(); // positivos sin caducidad
   const r2 = await (await handleApi(req({ concept: 'panda' }), env, deps)).json();
   expect(deps.generated()).toBe(1); expect(r2).toEqual(r1);
   expect(env.FIGURES.map.get(`count:fig:${today()}`)).toBe('1');
@@ -67,14 +67,14 @@ test('la palabra original llega al generador; el concepto es la clave', async ()
   const r = await (await handleApi(req({ concept: 'tigr', word: 'Tigres' }), env, deps)).json();
   expect(deps.words).toEqual(['tigres']); // el modelo ve la palabra real, sin mayúsculas
   expect(r).toMatchObject({ status: 'ok', key: 'tigr' }); // el simulado normaliza la palabra
-  expect(env.FIGURES.map.has('fig:v1:tigr')).toBe(true); expect(env.FIGURES.map.has('alias:v1:tigr')).toBe(false);
+  expect(env.FIGURES.map.has('fig:v2:tigr')).toBe(true); expect(env.FIGURES.map.has('alias:v2:tigr')).toBe(false);
   const again = await (await handleApi(req({ concept: 'tigr', word: 'tigres' }), env, deps)).json();
   expect(again).toEqual(r); expect(deps.generated()).toBe(1);
   // si el generador da otro canónico, la figura va al canónico y el concepto queda como alias
   const g = makeDeps(async () => ({ ...(await mockGenerateFigure('tigre')) }));
   const t = await (await handleApi(req({ concept: 'tigrecito', word: 'tigrecitos' }), env, g)).json();
   expect(t).toMatchObject({ status: 'ok', key: 'tigre' }); expect(g.words).toEqual(['tigrecitos']);
-  expect(env.FIGURES.map.get('alias:v1:tigrecito')).toBe('tigre'); expect(env.FIGURES.map.has('fig:v1:tigre')).toBe(true);
+  expect(env.FIGURES.map.get('alias:v2:tigrecito')).toBe('tigre'); expect(env.FIGURES.map.has('fig:v2:tigre')).toBe(true);
   expect(await (await handleApi(req({ concept: 'tigrecito' }), env, g)).json()).toEqual(t); expect(g.generated()).toBe(1);
   // palabra con tildes se normaliza; palabra inválida o ausente → se usa el concepto
   await handleApi(req({ concept: 'leon', word: 'León' }), env, deps);
@@ -87,13 +87,13 @@ test('alias, builtin, negativos y lista negra', async () => {
   // perrito → builtin perro, con alias guardado; la segunda vez sale de KV
   const b = await (await handleApi(req({ concept: 'perrito', word: 'perrito' }), env, deps)).json();
   expect(b).toEqual({ status: 'builtin', key: 'perro' });
-  expect(env.FIGURES.map.get('alias:v1:perrito')).toBe('perro');
+  expect(env.FIGURES.map.get('alias:v2:perrito')).toBe('perro');
   expect(await (await handleApi(req({ concept: 'perrito' }), env, deps)).json()).toEqual(b);
   expect(deps.generated()).toBe(1);
   // nada → not_drawable, guardado con TTL de 30 días
   const n = await (await handleApi(req({ concept: 'nada' }), env, deps)).json();
   expect(n).toEqual({ status: 'not_drawable', key: 'nada' });
-  expect(env.FIGURES.opts.get('fig:v1:nada')).toEqual({ expirationTtl: 2592000 });
+  expect(env.FIGURES.opts.get('fig:v2:nada')).toEqual({ expirationTtl: 2592000 });
   expect(await (await handleApi(req({ concept: 'nada' }), env, deps)).json()).toEqual(n);
   expect(deps.generated()).toBe(2);
   // término de la lista negra → blocked sin llamar a generate y sin escribir nada en KV
@@ -102,25 +102,25 @@ test('alias, builtin, negativos y lista negra', async () => {
   expect(k).toEqual({ status: 'blocked', key: 'pistola' });
   expect((await (await handleApi(req({ concept: 'una pistolas', word: 'una pistolas' }), env, deps)).json()).status).toBe('blocked');
   expect((await (await handleApi(req({ concept: 'cervezas', word: 'cervezas' }), env, deps)).json()).status).toBe('blocked');
-  expect(env.FIGURES.puts).toBe(puts); expect(env.FIGURES.map.has('fig:v1:pistola')).toBe(false);
+  expect(env.FIGURES.puts).toBe(puts); expect(env.FIGURES.map.has('fig:v2:pistola')).toBe(false);
   expect(deps.generated()).toBe(before);
   expect(env.FIGURES.map.get(`count:fig:${today()}`)).toBe('2');
   // los negativos del modelo sí se guardan y cuentan para el tope
   const m = makeDeps(async w => ({ ...(await mockGenerateFigure(w)), status: 'blocked', prims: [] }));
   expect(await (await handleApi(req({ concept: 'calavera' }), env, m)).json()).toEqual({ status: 'blocked', key: 'calavera' });
-  expect(env.FIGURES.opts.get('fig:v1:calavera')).toEqual({ expirationTtl: 2592000 });
+  expect(env.FIGURES.opts.get('fig:v2:calavera')).toEqual({ expirationTtl: 2592000 });
   expect(env.FIGURES.map.get(`count:fig:${today()}`)).toBe('3');
 });
 test('envenenamiento: una palabra que no se normaliza al concepto se ignora', async () => {
   // {concept:'panda', word:'gato'} no puede dejar alias panda → gato
   const r = await (await handleApi(req({ concept: 'panda', word: 'gato' }), env, deps)).json();
   expect(deps.words).toEqual(['panda']); expect(r).toMatchObject({ status: 'ok', key: 'panda' });
-  expect(env.FIGURES.map.has('alias:v1:panda')).toBe(false);
+  expect(env.FIGURES.map.has('alias:v2:panda')).toBe(false);
   // {concept:'koala', word:'koala cerveza'} no puede dejar un negativo bajo koala
   const k = await (await handleApi(req({ concept: 'koala', word: 'koala cerveza' }), env, deps)).json();
   expect(k).toMatchObject({ status: 'ok', key: 'koala' }); expect(deps.words).toEqual(['panda', 'koala']);
-  expect(JSON.parse(env.FIGURES.map.get('fig:v1:koala')).status).toBe('ok');
-  expect(env.FIGURES.opts.get('fig:v1:koala')?.expirationTtl).toBeUndefined();
+  expect(JSON.parse(env.FIGURES.map.get('fig:v2:koala')).status).toBe('ok');
+  expect(env.FIGURES.opts.get('fig:v2:koala')?.expirationTtl).toBeUndefined();
 });
 test('cuerpo troceado sin Content-Length: se corta al pasar de 2048 bytes', async () => {
   let pulled = 0;
@@ -183,7 +183,7 @@ test('límite por minuto y tope diario', async () => {
   const left = Math.ceil((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - d) / 1000);
   expect(secs).toBeGreaterThan(0); expect(Math.abs(secs - left)).toBeLessThanOrEqual(2);
   // lo cacheado se sigue sirviendo aunque se haya llegado al tope
-  env.FIGURES.map.set('fig:v1:koala', JSON.stringify(await mockGenerateFigure('koala')));
+  env.FIGURES.map.set('fig:v2:koala', JSON.stringify(await mockGenerateFigure('koala')));
   expect((await handleApi(req({ concept: 'koala' }), env, deps)).status).toBe(200);
   env.DAILY_FIGURE_CAP = undefined; // sin variable: tope por defecto 300
   expect((await handleApi(req({ concept: 'lemur' }), env, deps)).status).toBe(429);
@@ -194,7 +194,7 @@ test('figura inválida → 502 sin cachear', async () => {
   const empty = makeDeps(async w => ({ status: 'ok', canonical: w, band: 'ground', size: 100, layer: 1, main: 'none', prims: [] }));
   const r = await handleApi(req({ concept: 'jirafa' }), env, empty);
   expect(r.status).toBe(502); expect(await r.json()).toEqual({ status: 'error' });
-  expect(env.FIGURES.map.has('fig:v1:jirafa')).toBe(false);
+  expect(env.FIGURES.map.has('fig:v2:jirafa')).toBe(false);
   for (const impl of [async () => null, async () => { throw new Error('red'); }]) {
     expect((await handleApi(req({ concept: 'jirafa' }), env, makeDeps(impl))).status).toBe(502);
   }
@@ -206,7 +206,7 @@ test('un canónico ya cacheado no se sobrescribe; solo se añade el alias', asyn
   const first = await (await handleApi(req({ concept: 'conejo' }), env, deps)).json();
   const other = makeDeps(async () => ({ ...(await mockGenerateFigure('conejo')), main: 'pink' }));
   const r = await (await handleApi(req({ concept: 'conejito' }), env, other)).json();
-  expect(r).toEqual(first); expect(env.FIGURES.map.get('alias:v1:conejito')).toBe('conejo');
+  expect(r).toEqual(first); expect(env.FIGURES.map.get('alias:v2:conejito')).toBe('conejo');
 });
 test('mockGenerateFigure: cuerpo, cabeza y dos ojos; casos especiales', async () => {
   const f = await mockGenerateFigure('Pandas');
@@ -230,31 +230,31 @@ test('index: /api/ va a handleApi con el simulado; lo demás a ASSETS; rutas /ap
 test('negativos del modelo: siempre bajo el concepto pedido, sin alias (no tapan otra palabra)', async () => {
   const otro = makeDeps(async () => ({ ...(await mockGenerateFigure('gato')), status: 'not_drawable', prims: [] }));
   expect(await (await handleApi(req({ concept: 'mesa' }), env, otro)).json()).toEqual({ status: 'not_drawable', key: 'mesa' });
-  expect(env.FIGURES.opts.get('fig:v1:mesa')).toEqual({ expirationTtl: 2592000 });
-  expect(env.FIGURES.map.has('fig:v1:gato')).toBe(false); expect(env.FIGURES.map.has('alias:v1:mesa')).toBe(false);
+  expect(env.FIGURES.opts.get('fig:v2:mesa')).toEqual({ expirationTtl: 2592000 });
+  expect(env.FIGURES.map.has('fig:v2:gato')).toBe(false); expect(env.FIGURES.map.has('alias:v2:mesa')).toBe(false);
   // rechazo del modelo (figure-ai devuelve blocked con la palabra como canónico): igual, bajo el concepto
   const rechazo = makeDeps(async () => ({ status: 'blocked', canonical: 'tigres', band: 'ground', size: 100, layer: 2, main: 'none', prims: [] }));
   expect(await (await handleApi(req({ concept: 'tigr', word: 'tigres' }), env, rechazo)).json()).toEqual({ status: 'blocked', key: 'tigr' });
-  expect(env.FIGURES.map.has('fig:v1:tigres')).toBe(false); expect(env.FIGURES.map.has('alias:v1:tigr')).toBe(false);
+  expect(env.FIGURES.map.has('fig:v2:tigres')).toBe(false); expect(env.FIGURES.map.has('alias:v2:tigr')).toBe(false);
   // ok cuyo canónico está en la lista negra → negativo bajo el concepto, sin alias
   const malo = makeDeps(async () => mockGenerateFigure('pistola'));
   expect(await (await handleApi(req({ concept: 'juguete' }), env, malo)).json()).toEqual({ status: 'blocked', key: 'juguete' });
-  expect(env.FIGURES.map.has('alias:v1:juguete')).toBe(false); expect(env.FIGURES.map.has('fig:v1:pistola')).toBe(false);
+  expect(env.FIGURES.map.has('alias:v2:juguete')).toBe(false); expect(env.FIGURES.map.has('fig:v2:pistola')).toBe(false);
   // un negativo ajeno guardado bajo el canónico no se sirve para otra palabra
-  await env.FIGURES.put('fig:v1:nutria', JSON.stringify({ status: 'not_drawable', canonical: 'nutria', band: 'ground', size: 120, layer: 1, main: 'none', prims: [] }));
+  await env.FIGURES.put('fig:v2:nutria', JSON.stringify({ status: 'not_drawable', canonical: 'nutria', band: 'ground', size: 120, layer: 1, main: 'none', prims: [] }));
   const nutria = makeDeps(async () => mockGenerateFigure('nutria'));
   expect(await (await handleApi(req({ concept: 'nutriita' }), env, nutria)).json()).toMatchObject({ status: 'ok', key: 'nutriita' });
-  expect(JSON.parse(env.FIGURES.map.get('fig:v1:nutriita')).status).toBe('ok'); expect(env.FIGURES.map.has('alias:v1:nutriita')).toBe(false);
+  expect(JSON.parse(env.FIGURES.map.get('fig:v2:nutriita')).status).toBe('ok'); expect(env.FIGURES.map.has('alias:v2:nutriita')).toBe(false);
 });
 test('ok o builtin con canónico de una figura hecha a mano → builtin; con tildes también', async () => {
   for (const [concept, canonical, key] of [['perrazo', 'perro', 'perro'], ['perrote', 'Perros', 'perro'], ['arbolito', 'árbol', 'arbol']]) {
     const g = makeDeps(async () => ({ ...(await mockGenerateFigure('x')), canonical }));
     expect(await (await handleApi(req({ concept }), env, g)).json()).toEqual({ status: 'builtin', key });
-    expect(env.FIGURES.map.get(`alias:v1:${concept}`)).toBe(key);
+    expect(env.FIGURES.map.get(`alias:v2:${concept}`)).toBe(key);
   }
   const b = makeDeps(async () => ({ status: 'builtin', canonical: 'Árbol', band: 'ground', size: 100, layer: 1, main: 'none', prims: [] }));
   expect((await handleApi(req({ concept: 'arbolazo' }), env, b)).status).toBe(200);
-  expect(JSON.parse(env.FIGURES.map.get('fig:v1:arbol')).prims).toEqual([]);
+  expect(JSON.parse(env.FIGURES.map.get('fig:v2:arbol')).prims).toEqual([]);
 });
 test('ctx.waitUntil: la generación se guarda aunque el navegador se haya ido', async () => {
   const waits = []; const ctx = { waitUntil: p => waits.push(p) };
@@ -262,7 +262,7 @@ test('ctx.waitUntil: la generación se guarda aunque el navegador se haya ido', 
   const pending = handleApi(req({ concept: 'koala' }), env, slow, ctx);
   await vi.waitFor(() => expect(waits).toHaveLength(1));
   release(); await waits[0];
-  expect(env.FIGURES.map.has('fig:v1:koala')).toBe(true);
+  expect(env.FIGURES.map.has('fig:v2:koala')).toBe(true);
   expect((await (await pending).json()).status).toBe('ok');
   // sin ctx (pruebas, scripts) sigue funcionando
   expect((await handleApi(req({ concept: 'koala' }), env, slow)).status).toBe(200);
@@ -273,7 +273,7 @@ test('index: pasa ctx a handleApi', async () => {
   expect(r.status).toBe(200); expect(waits).toHaveLength(1);
 });
 test('un negativo viejo bajo una clave hecha a mano no estropea el builtin', async () => {
-  await env.FIGURES.put('fig:v1:perro', JSON.stringify({ status: 'not_drawable', canonical: 'perro', band: 'ground', size: 120, layer: 1, main: 'none', prims: [] }));
+  await env.FIGURES.put('fig:v2:perro', JSON.stringify({ status: 'not_drawable', canonical: 'perro', band: 'ground', size: 120, layer: 1, main: 'none', prims: [] }));
   const g = makeDeps(async () => ({ ...(await mockGenerateFigure('x')), canonical: 'perro' }));
   expect(await (await handleApi(req({ concept: 'perrazo' }), env, g)).json()).toEqual({ status: 'builtin', key: 'perro' });
   expect(await (await handleApi(req({ concept: 'perrazo' }), env, g)).json()).toEqual({ status: 'builtin', key: 'perro' });
@@ -285,7 +285,7 @@ test('index con Workers AI lento: la figura acaba en KV vía waitUntil aunque el
   const pending = worker.fetch(req({ concept: 'tapir' }), env, { waitUntil: p => waits.push(p) });
   await vi.waitFor(() => expect(waits).toHaveLength(1)); // la generación ya está en waitUntil antes de responder
   release(); await waits[0];
-  expect(JSON.parse(env.FIGURES.map.get('fig:v1:tapir')).status).toBe('ok');
+  expect(JSON.parse(env.FIGURES.map.get('fig:v2:tapir')).status).toBe('ok');
   expect((await (await pending).json()).status).toBe('ok');
   expect((await worker.fetch(req({ concept: 'tapir' }), env)).status).toBe(200); // segunda mención: caché
 });

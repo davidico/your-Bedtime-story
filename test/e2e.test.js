@@ -32,8 +32,8 @@ test('e2e: elefante se genera y se dibuja; "humo" se desvanece; la segunda vez s
   expect(w.scene.items.filter(i => i.pending)).toHaveLength(2);
   await vi.waitFor(() => expect(live(w.scene, 'g:elefante')).toHaveLength(1));
   await vi.waitFor(() => expect(w.scene.items.some(i => i.pending && !i.fadeAt)).toBe(false));
-  expect(FIG['g:elefante']).toBeTruthy(); expect(w.env.FIGURES.map.has('fig:v1:elefante')).toBe(true);
-  expect(w.env.FIGURES.map.has('fig:v1:humo')).toBe(true); expect(w.env.FIGURES.map.has('fig:v1:nada')).toBe(false);
+  expect(FIG['g:elefante']).toBeTruthy(); expect(w.env.FIGURES.map.has('fig:v2:elefante')).toBe(true);
+  expect(w.env.FIGURES.map.has('fig:v2:humo')).toBe(true); expect(w.env.FIGURES.map.has('fig:v2:nada')).toBe(false);
   expect(w.stats()).toEqual({ generated: 2, requests: 2 });
   w.say('el elefante'); w.say('otro elefante'); w.say('un humo');
   await vi.waitFor(() => expect(live(w.scene, 'g:elefante')).toHaveLength(2));
