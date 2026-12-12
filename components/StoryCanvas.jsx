@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Scene } from '@/lib/scene';
-import { tokens, VOCAB_LIST } from '@/lib/vocab';
+import { tokens, isEvent, VOCAB_LIST } from '@/lib/vocab';
 import { W, H } from '@/lib/figures';
 import { useSpeech } from '@/lib/useSpeech';
 import { createAI } from '@/lib/ai';
@@ -43,7 +43,7 @@ export default function StoryCanvas() {
     if (finalText) setWords(w => w.concat(tokens(finalText)).slice(-14));
     setInterim(live);
   }, []);
-  const tell = useCallback(text => { onCaption(text, ''); onEvents(tokens(text).filter(t => t.kind !== 'none' || t.gap)); }, [onCaption, onEvents]);
+  const tell = useCallback(text => { onCaption(text, ''); onEvents(tokens(text).filter(isEvent)); }, [onCaption, onEvents]);
 
   const { listening, supported, status, toggle } = useSpeech({ tokenize: tokens, onEvents, onCaption });
 

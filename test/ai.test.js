@@ -26,7 +26,7 @@ test('L1 persiste en storage y otra instancia la reutiliza sin red', async () =>
   const storage = memStorage({ 'ys:code': 'abc' });
   const { fetchImpl } = fakeFetch({ status: 'ok', key: 'panda', figure: PANDA });
   await createAI({ fetchImpl, storage }).figure('pandita', 'pandita');
-  expect(JSON.parse(storage.data['ys:fig:v1']).pandita).toBeTruthy();
+  expect(JSON.parse(storage.data['ys:fig:v2']).pandita).toBeTruthy();
   delete FIG['g:panda'];
   const off = fakeStatus(500);
   const ai2 = createAI({ fetchImpl: off, storage });
@@ -69,7 +69,7 @@ test('builtin heredado, interno o de fondo → error sin cachear', async () => {
     const f = fakeFetch({ status: 'builtin', key }); const storage = memStorage({ 'ys:code': 'abc' });
     const ai = createAI({ fetchImpl: f.fetchImpl, storage });
     expect(await ai.figure('cosa')).toEqual({ status: 'error' }); await ai.figure('cosa');
-    expect(f.calls()).toBe(2); expect(storage.data['ys:fig:v1']).toBeUndefined();
+    expect(f.calls()).toBe(2); expect(storage.data['ys:fig:v2']).toBeUndefined();
   }
 });
 test('ok: la clave sale de figure.canonical, no de key', async () => {
@@ -80,12 +80,12 @@ test('ok: la clave sale de figure.canonical, no de key', async () => {
 });
 test('entrada envenenada en L1: se descarta y se vuelve a pedir', async () => {
   const bad = { status: 'ok', key: 'vaca', figure: { ...PANDA, canonical: 'vaca', prims: [{ t: 'line', n: [0, 0, 1, 1], color: 'ink' }] } };
-  const storage = memStorage({ 'ys:code': 'abc', 'ys:fig:v1': JSON.stringify({ vaca: bad, gato: { status: 'builtin', key: 'constructor' } }) });
+  const storage = memStorage({ 'ys:code': 'abc', 'ys:fig:v2': JSON.stringify({ vaca: bad, gato: { status: 'builtin', key: 'constructor' } }) });
   const { fetchImpl, calls } = fakeFetch({ status: 'ok', key: 'vaca', figure: { ...PANDA, canonical: 'vaca' } });
   const ai = createAI({ fetchImpl, storage });
   expect(await ai.figure('vaca')).toEqual({ status: 'ok', key: 'g:vaca' }); expect(calls()).toBe(1);
-  expect(JSON.parse(storage.data['ys:fig:v1']).vaca.figure.prims).toHaveLength(3);
-  await ai.figure('gato'); expect(calls()).toBe(2); expect(JSON.parse(storage.data['ys:fig:v1']).gato.key).not.toBe('constructor');
+  expect(JSON.parse(storage.data['ys:fig:v2']).vaca.figure.prims).toHaveLength(3);
+  await ai.figure('gato'); expect(calls()).toBe(2); expect(JSON.parse(storage.data['ys:fig:v2']).gato.key).not.toBe('constructor');
 });
 test('figura inválida o respuesta rara → error sin cachear', async () => {
   const bad = fakeFetch({ status: 'ok', key: 'vaca', figure: { ...PANDA, prims: [] } });
@@ -124,7 +124,7 @@ test('L1 con tope de 300: sale lo más antiguo', async () => {
   const fetchImpl = async (url, { body }) => new Response(JSON.stringify({ status: 'not_drawable', key: JSON.parse(body).concept }), { status: 200 });
   const ai = createAI({ fetchImpl, storage });
   for (let i = 0; i < 301; i++) await ai.figure('c' + 'abcdefghijklmnopqrstuvwxyz'[i % 26] + i);
-  const l1 = JSON.parse(storage.data['ys:fig:v1']);
+  const l1 = JSON.parse(storage.data['ys:fig:v2']);
   expect(Object.keys(l1)).toHaveLength(300); expect(l1.ca0).toBeUndefined(); expect(l1.ca300).toBeUndefined();
 });
 
