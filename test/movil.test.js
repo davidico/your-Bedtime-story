@@ -10,7 +10,8 @@ test('viewWidthFor: por debajo de 700 px de CSS se ve W/1,75 de mundo; en escrit
 test('en móvil todo lo nuevo cae dentro del trozo visible (también con la cámara movida); en escritorio, en todo W', () => {
   const sc = new Scene(); sc.setView(412);
   for (let i = 0; i < 12; i++) { const [id] = sc.spawn(i % 2 ? 'perro' : 'casa', i % 2 ? 'perro' : 'casa', false, 0); const it = sc.byId(id);
-    expect(it.x).toBeGreaterThanOrEqual(0); expect(it.x).toBeLessThanOrEqual(sc.viewW); }
+    // v1.5: si ya no cabe, la cámara avanza; lo nuevo cae dentro de lo que se verá
+    expect(it.x).toBeGreaterThanOrEqual(sc.camTarget); expect(it.x).toBeLessThanOrEqual(sc.camTarget + sc.viewW); }
   sc.camX = sc.camTarget = 2000;
   for (let i = 0; i < 6; i++) { const x = sc.freeX(55, 'ground', sc.camX); expect(x).toBeGreaterThanOrEqual(2000); expect(x).toBeLessThanOrEqual(2000 + sc.viewW); }
   const big = new Scene(); big.setView(1000); let maxX = 0;
